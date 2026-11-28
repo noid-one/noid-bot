@@ -572,7 +572,11 @@ export class PocketApp {
                     : {
                           claims: (id) => this.#onComputer(id),
                           launch: async () =>
-                              Chromium.over(connectHostChrome(this.hostChrome!), "your Chrome"),
+                              Chromium.over(
+                                  connectHostChrome(this.hostChrome!),
+                                  "your Chrome",
+                                  false,
+                              ),
                           tabs: true,
                       },
             load: async (id) =>
