@@ -146,10 +146,11 @@ const FRAME_WAIT_MS = 25_000;
 /**
  * Across sites, a navigation moves the page to a new process, and for a moment Chromium refuses commands without running
  * them. These ones are sent again then, for up to `SWAP_WAIT_MS` (the last try still gets the command's own timeout):
- * reloading and stopping act on whatever document is there. Others are not: a script, a selection, or a place to click
- * meant for the old document must not act on the new one, and a navigation sent again could overtake a newer one.
+ * reloading, stopping, and starting the Browser panel's frames act on whatever document is there (a start refused then
+ * left the panel without frames until it asked again). Others are not: a script, a selection, or a place to click meant
+ * for the old document must not act on the new one, and a navigation sent again could overtake a newer one.
  */
-const RETRY_WHILE_SWAPPING = new Set(["Page.reload", "Page.stopLoading"]);
+const RETRY_WHILE_SWAPPING = new Set(["Page.reload", "Page.stopLoading", "Page.startScreencast"]);
 const SWAP_WAIT_MS = 3000;
 
 /**
