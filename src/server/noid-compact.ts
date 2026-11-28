@@ -355,14 +355,14 @@ export class NoidCompaction {
         compaction: { readonly messages: readonly Message[]; readonly instructions?: string },
         api: HookApi,
         hookContext: Context,
-    ): Promise<{ summary: string } | { decline: true } | undefined> {
+    ): Promise<{ kind: "summary"; summary: string } | { kind: "decline" } | undefined> {
         // Every bot reads what sessions, webhooks, and other bots said: its notes leave that out, as Noid's do.
         if (this.#botName(api.conversationId) === undefined) {
             return undefined;
         }
 
         try {
-            return { summary: await this.#write(compaction, api, hookContext) };
+            return { kind: "summary", summary: await this.#write(compaction, api, hookContext) };
         } catch (error) {
             // Stopped: the compaction ends as aborted, with no summary of anyone's.
             if (hookContext.abortSignal?.aborted === true) {
@@ -381,7 +381,7 @@ export class NoidCompaction {
                 `${this.#botName(api.conversationId) ?? "Noid"}'s context was not compacted: ${why}`,
             );
 
-            return { decline: true };
+            return { kind: "decline" };
         }
     }
 
