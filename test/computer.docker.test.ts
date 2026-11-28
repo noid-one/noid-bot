@@ -337,6 +337,38 @@ test(
     },
 );
 
+test(
+    "a frozen browser is started again: the call that found it frozen fails, the next one works",
+    { skip },
+    async () => {
+        const id = (await app!.bots.create(owner(app!), { name: `Frozen ${run}` })).id;
+        const page = await app!.browsers.open(Number(id));
+        const browserPid = () =>
+            onComputer(
+                `pgrep -a -f '^/usr/lib/chromium/chromium' | grep -v -- --type= | cut -d' ' -f1`,
+            );
+
+        await page.navigate("about:blank");
+        const frozen = await browserPid();
+
+        assert.match(frozen, /^\d+$/);
+
+        try {
+            await onComputer(`kill -STOP ${frozen}`);
+            await assert.rejects(page.evaluate("1 + 1"), /in time|stopped answering|closed/);
+
+            const again = await app!.browsers.open(Number(id));
+
+            await again.navigate("about:blank");
+            assert.equal(await again.evaluate("1 + 1"), "2");
+            assert.notEqual(await browserPid(), frozen, "a new browser");
+            await app!.browsers.close(Number(id));
+        } finally {
+            await onComputer(`kill -CONT ${frozen} 2>/dev/null; true`);
+        }
+    },
+);
+
 test("the owner's terminal is a shell in a folder on the computer", { skip }, async () => {
     const terminals = app!.terminals;
     const { id, cwd } = await terminals.open(owner(app!), {
