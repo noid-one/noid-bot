@@ -23,6 +23,8 @@ export class Connection {
     /** Events without a session: the browser's own, such as targets appearing. */
     onEvent: EventListener | undefined;
     onClose: (() => void) | undefined;
+    /** A command got no answer in time: its error waits for this, so a call made after it never meets a frozen browser. */
+    onTimeout: (() => Promise<void>) | undefined;
 
     constructor(out: Writable, input: Readable) {
         this.#out = out;
@@ -114,7 +116,9 @@ export class Connection {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.#pending.delete(id);
-                reject(new BrowserError(`The browser did not answer ${method} in time.`));
+                void (this.onTimeout?.() ?? Promise.resolve()).finally(() =>
+                    reject(new BrowserError(`The browser did not answer ${method} in time.`)),
+                );
             }, timeoutMs);
 
             timer.unref();
@@ -174,6 +178,9 @@ const LAUNCH_ARGS = [
     "--disable-blink-features=AutomationControlled",
 ];
 
+/** How long a browser has to answer when it is asked whether it still does. */
+const ANSWER_MS = 5000;
+
 /** One Chromium process. It exits on its own when the pipe closes, so a crashed server leaves none behind. */
 export class Chromium {
     readonly connection: Connection;
@@ -193,6 +200,35 @@ export class Chromium {
                 child.once("exit", () => done());
             }
         });
+        connection.onTimeout = () => (this.#checking ??= this.#checkAnswers());
+    }
+
+    /** The check under way, which every command timing out meanwhile waits for. */
+    #checking: Promise<void> | undefined;
+
+    /**
+     * After a command timed out: a browser that answers is only slow on that page, and is kept. One that no longer
+     * answers is frozen with its socket still open, so every later call would time out on it too; it is let go of, and
+     * the next call starts it again (the computer's: noid-browser, whose Chromium ends the frozen one holding the
+     * profile).
+     */
+    async #checkAnswers(): Promise<void> {
+        let timer: NodeJS.Timeout | undefined;
+        // A timer of its own: the command's would wait for this check.
+        const answered = await Promise.race([
+            this.connection.send("Browser.getVersion", {}, undefined, 60_000).then(
+                () => true,
+                () => false,
+            ),
+            new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), ANSWER_MS))),
+        ]);
+
+        clearTimeout(timer);
+        this.#checking = undefined;
+
+        if (!answered) {
+            this.kill("The browser stopped answering.");
+        }
     }
 
     static async launch(
@@ -296,8 +332,8 @@ export class Chromium {
         return chromium;
     }
 
-    kill(): void {
-        this.connection.close("The browser stopped.");
+    kill(reason = "The browser stopped."): void {
+        this.connection.close(reason);
 
         if (this.#child.exitCode !== null || this.#child.signalCode !== null) {
             return;
