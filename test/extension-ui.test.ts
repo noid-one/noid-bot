@@ -296,10 +296,13 @@ test("a browser module that fails says so, and the rest of the app goes on", rea
             ),
         "the failure's notice",
     );
-    // What it added before it threw is gone; the others' stay.
-    assert.equal(await has(rail("Broken")), false, "Broken's rail button is gone");
-    assert.equal(await has(rail("Meter")), true, "Meter's rail button stays");
-    assert.equal(await has(".composer"), true, "the message box stays");
+    // What it added before it threw is gone; the others' stay. The notice can come before the session's view and the
+    // sidebar are drawn: nothing orders them.
+    await until(
+        async () =>
+            !(await has(rail("Broken"))) && (await has(rail("Meter"))) && (await has(".composer")),
+        "Broken's rail button gone, and Meter's and the message box there",
+    );
     await app.setExtensionEnabled(owner(app), "broken.ts", false);
 });
 
