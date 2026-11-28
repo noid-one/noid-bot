@@ -587,7 +587,8 @@ withFake("a probe that hangs is abandoned and says so", { hang: true }, (run) =>
 
 /**
  * The launcher itself, copied beside a stub server that only says it is ready, started in `local` mode on `port` with
- * the fake tailscale on its PATH. It runs until the stub starts, which is after the stale mount cleanup, then quits.
+ * the fake tailscale on its PATH. It runs until the stub has its access message, which is after the stale mount
+ * cleanup, then quits.
  * Without `server`, there is no stub: the launcher finds no server to run.
  */
 async function launchLocal(
@@ -620,8 +621,8 @@ async function launchLocal(
             writeFileSync(
                 join(root, "src", "server", "main.ts"),
                 `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-writeFileSync(${JSON.stringify(started)}, "");
 // What the launcher tells its server about access, for the test to read back, and the Serve receipt as it was then.
+// Started counts from the launcher's answer to "ready": a test that quits the launcher sooner loses that answer.
 process.on("message", (message) => {
     appendFileSync(${JSON.stringify(join(data, "access.jsonl"))}, JSON.stringify(message) + "\\n");
 
@@ -632,6 +633,8 @@ process.on("message", (message) => {
                 readFileSync(${JSON.stringify(join(data, "serve-mount.json"))}, "utf8"),
             );
         } catch {}
+
+        writeFileSync(${JSON.stringify(started)}, "");
     }
 });
 process.send?.({ type: "ready" });
