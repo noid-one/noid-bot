@@ -116,9 +116,11 @@ export class Connection {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.#pending.delete(id);
-                void (this.onTimeout?.() ?? Promise.resolve()).finally(() =>
-                    reject(new BrowserError(`The browser did not answer ${method} in time.`)),
-                );
+                void (this.onTimeout?.() ?? Promise.resolve())
+                    .catch(() => {})
+                    .then(() =>
+                        reject(new BrowserError(`The browser did not answer ${method} in time.`)),
+                    );
             }, timeoutMs);
 
             timer.unref();
@@ -190,7 +192,8 @@ export class Chromium {
     /** Whether `userAgent` is the browser's own (a headless browser's says HeadlessChrome, which pages must not see). */
     ownAgent = false;
 
-    private constructor(child: ChildProcess, connection: Connection) {
+    /** `restartable`: a frozen browser is let go of, as the next call starts it again (not the owner's own Chrome). */
+    private constructor(child: ChildProcess, connection: Connection, restartable = true) {
         this.#child = child;
         this.connection = connection;
         this.exited = new Promise((done) => {
@@ -200,7 +203,10 @@ export class Chromium {
                 child.once("exit", () => done());
             }
         });
-        connection.onTimeout = () => (this.#checking ??= this.#checkAnswers());
+
+        if (restartable) {
+            connection.onTimeout = () => (this.#checking ??= this.#checkAnswers());
+        }
     }
 
     /** The check under way, which every command timing out meanwhile waits for. */
@@ -220,7 +226,10 @@ export class Chromium {
                 () => true,
                 () => false,
             ),
-            new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), ANSWER_MS))),
+            new Promise<false>((resolve) => {
+                timer = setTimeout(() => resolve(false), ANSWER_MS);
+                timer.unref();
+            }),
         ]);
 
         clearTimeout(timer);
@@ -308,13 +317,13 @@ export class Chromium {
      * noid: a Chromium started elsewhere (the shared computer, through `docker exec -i`), whose DevTools pipe is that
      * process's stdin and stdout. Stopping the process closes the pipe, and Chromium exits with it.
      */
-    static async over(child: ChildProcess, what: string): Promise<Chromium> {
+    static async over(child: ChildProcess, what: string, restartable = true): Promise<Chromium> {
         if (child.stdin === null || child.stdout === null) {
             throw new BrowserError(`Could not start ${what}.`);
         }
 
         const connection = new Connection(child.stdin, child.stdout);
-        const chromium = new Chromium(child, connection);
+        const chromium = new Chromium(child, connection, restartable);
         const failed = new Promise<never>((_, reject) => {
             child.on("error", (error) =>
                 reject(new BrowserError(`Could not start ${what}: ${error.message}`)),

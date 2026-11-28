@@ -77,3 +77,17 @@ test("a slow call to a browser that still answers keeps the connection", async (
     assert.equal(state.killed, false);
     assert.equal((await chromium.connection.send("Browser.getVersion")).userAgent, "Chrome/1");
 });
+
+test("the owner's own Chrome, which noid cannot start again, is not let go of when it stops answering", async () => {
+    const { child, state } = bridge();
+    const chromium = await Chromium.over(child, "your Chrome", false);
+
+    state.hung = true;
+    await assert.rejects(
+        chromium.connection.send("Page.navigate", {}, undefined, 50),
+        /did not answer Page\.navigate in time/,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(chromium.connection.closed, false);
+    assert.equal(state.killed, false);
+});
