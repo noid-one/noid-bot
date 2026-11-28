@@ -1086,6 +1086,9 @@ export class PocketApp {
     /** Every commit, as Pi Durable publishes it: what the app keeps in memory follows it, and so do the open views. */
     #committed(publication: CommitPublication): void {
         let sessionsChanged = false;
+        // One time for the whole commit: a failure it keeps and the end of the run it settles read the same after a
+        // restart.
+        const now = Date.now();
 
         let alreadyPaid = false;
         // How each run in this commit stopped, read before the live document ends it: both land here, in either order.
@@ -1150,7 +1153,7 @@ export class PocketApp {
 
         for (const change of publication.changes) {
             if (change.type === "document") {
-                if (this.#documentCommitted(change, endedNow)) {
+                if (this.#documentCommitted(change, endedNow, now)) {
                     sessionsChanged = true;
                 }
             } else if (change.type === "submission") {
@@ -1183,7 +1186,7 @@ export class PocketApp {
                     );
 
                     this.#failed.set(change.value.conversationId, text);
-                    this.#storeRunFailure(change.value.conversationId, { text, at: Date.now() });
+                    this.#storeRunFailure(change.value.conversationId, { text, at: now });
                     sessionsChanged = true;
                 }
             }
@@ -1218,6 +1221,7 @@ export class PocketApp {
     #documentCommitted(
         change: Extract<DocumentCommitChange, { type: "document" }>,
         endedNow: ReadonlyMap<ConversationId, { failure?: string } | "aborted">,
+        now: number,
     ): boolean {
         const kind = change.record.kind;
         const id = change.conversationId;
@@ -1267,7 +1271,7 @@ export class PocketApp {
                     this.noidCompaction.runEnded(id);
 
                     if (this.#sessions[String(id)] !== undefined) {
-                        this.#endedAt.set(id, Date.now());
+                        this.#endedAt.set(id, now);
                     }
 
                     // Read once this change is committed: inside its listener, the answer is not there yet.

@@ -586,18 +586,27 @@ test(
                 String(url).includes("running/board") ? new Promise(() => {}) : globalThis.realFetch(url, init);
             return "true"`);
 
+        const minute = () =>
+            inPage<string>(
+                `return JSON.stringify(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(Date.now()))`,
+            );
+
         try {
+            // The minute may turn between the board drawing its time and reading the clock.
+            const before = await minute();
+
             await openRunningBoard();
             await see(
                 `return JSON.stringify(document.querySelector(".rb-now span") !== null)`,
                 "the board again",
             );
             await settled();
-            assert.equal(
-                await textOf(".rb-now span"),
-                await inPage<string>(
-                    `return JSON.stringify(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(Date.now()))`,
-                ),
+            const shown = await textOf(".rb-now span");
+            const after = await minute();
+
+            assert.ok(
+                shown !== null && [before, after].includes(shown),
+                `${shown} is now, ${before} to ${after}`,
             );
         } finally {
             await page.evaluate(
