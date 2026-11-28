@@ -1099,7 +1099,13 @@ test(
             assert.equal(state.open, true);
             const frame = await request(viewer.token, `c/${id}/browser/frame?after=0`);
 
-            assert.equal(frame.status, 200);
+            // A rare 204 here: whether the page or Chromium's frames are what stopped.
+            if (frame.status !== 200) {
+                const now = await (await request(viewer.token, `c/${id}/browser`)).text();
+
+                assert.fail(`no frame (${frame.status}) for a browser in this state: ${now}`);
+            }
+
             assert.equal(frame.headers.get("content-type"), "image/jpeg");
             assert.equal(
                 (await request(viewer.token, `c/${id}/browser/navigate`, { url: "example.com" }))

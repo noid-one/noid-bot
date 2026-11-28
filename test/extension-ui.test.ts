@@ -297,9 +297,9 @@ test("a browser module that fails says so, and the rest of the app goes on", rea
         "the failure's notice",
     );
     // What it added before it threw is gone; the others' stay.
-    assert.equal(await has(rail("Broken")), false);
-    assert.equal(await has(rail("Meter")), true);
-    assert.equal(await has(".composer"), true);
+    assert.equal(await has(rail("Broken")), false, "Broken's rail button is gone");
+    assert.equal(await has(rail("Meter")), true, "Meter's rail button stays");
+    assert.equal(await has(".composer"), true, "the message box stays");
     await app.setExtensionEnabled(owner(app), "broken.ts", false);
 });
 
