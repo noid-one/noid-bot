@@ -1526,7 +1526,7 @@ export class Commands {
                     return false;
                 }
 
-                await conversation.submit(tx, {
+                await conversation.admit(tx, {
                     type: "input",
                     content: item.content as unknown as UserInput,
                     whenBusy: item.mode,

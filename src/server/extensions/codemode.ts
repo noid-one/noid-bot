@@ -98,7 +98,7 @@ function toolHooks(extensions: readonly Extension[]): { before: BeforeTool[]; af
 
 /** Whether `execute()` parked (Pi Durable 1.6): a script's call cannot sleep, so it fails. */
 function parked(returned: ToolExecutionResult | ToolPark): returned is ToolPark {
-    return returned.sleep !== undefined || returned.wait !== undefined;
+    return "kind" in returned && (returned.kind === "sleep" || returned.kind === "wait");
 }
 
 /** A result's text as the model would read it: text parts, then its diagnostics. */
@@ -339,8 +339,7 @@ export default function createCodemode(_host: PocketHost) {
                                 callArgs,
                                 {
                                     ...toolApi,
-                                    checkpoint:
-                                        returned.sleep?.checkpoint ?? returned.wait?.checkpoint,
+                                    checkpoint: returned.checkpoint,
                                 },
                                 scope,
                             )
