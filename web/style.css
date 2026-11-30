@@ -1967,6 +1967,16 @@ kbd {
     line-height: 1.6;
 }
 
+/* What to do next under a failed or stopped turn: always shown, quiet like the answer's actions. */
+.turn-recovery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: -8px;
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
 .reaction {
     display: inline-flex;
     align-items: center;
@@ -1998,6 +2008,7 @@ kbd {
 }
 
 .answer-actions > button.answer-tool,
+.turn-recovery > button.answer-tool,
 .reaction.add {
     display: inline-flex;
     align-items: center;
@@ -2017,6 +2028,7 @@ kbd {
 
 @media (hover: hover) {
     .answer-actions > button.answer-tool:hover,
+    .turn-recovery > button.answer-tool:hover:not(:disabled),
     .reaction.add:hover {
         color: var(--text);
         background: var(--hover);
