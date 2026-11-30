@@ -4,6 +4,7 @@ import {
     type App,
     cleanUp,
     lastText,
+    modelTexts,
     newSession,
     openApp,
     owner,
@@ -30,6 +31,8 @@ const real = {
 
 /** Whether a summary is cut off at its limit. */
 let failSummary = true;
+/** Whether "fail now" fails. */
+let failAnswer = true;
 
 let app: App;
 let server: Server;
@@ -66,7 +69,7 @@ before(async () => {
                     : fauxAssistantMessage([fauxText("## Goal\nThe whole summary.")]);
             }
 
-            if (text.endsWith("fail now")) {
+            if (text.endsWith("fail now") && failAnswer) {
                 return fauxAssistantMessage([], {
                     stopReason: "error",
                     errorMessage: "Invalid request: unsupported parameter",
@@ -148,3 +151,44 @@ test("a failed answer shows its own error, not a second line", real, async () =>
     );
     assert.equal(await failureLine(), null);
 });
+
+test(
+    "a failed answer offers Retry, which sends the message again; the buttons go once it runs",
+    real,
+    async () => {
+        const id = await newSession(app);
+        const recovery = () =>
+            inPage<string[] | null>(
+                `const row = document.querySelector('[data-part="turn-recovery"]');
+            return JSON.stringify(row && [...row.querySelectorAll("button")].map((each) => each.textContent.trim()))`,
+            );
+
+        failAnswer = true;
+        await app.commands.submit(id, owner(app), { text: "fail now", requestId: "recover-ui" });
+        await until(
+            () => app.sessions().find((each) => each.id === Number(id))?.failed === true,
+            "the run to fail",
+        );
+        await page.navigate(`${base}/s/${id}`);
+        await until(async () => (await recovery()) !== null, "the recovery buttons", 20_000);
+        assert.deepEqual(await recovery(), ["Retry", "Switch model"]);
+
+        failAnswer = false;
+        await page.evaluate(
+            `[...document.querySelectorAll('[data-part="turn-recovery"] button')].find((each) => each.textContent.trim() === "Retry").click()`,
+        );
+        await until(
+            async () =>
+                await inPage<boolean>(
+                    `return JSON.stringify([...document.querySelectorAll('[data-part="reply"]')].some((each) => each.textContent.includes("ok: 8")))`,
+                ),
+            "the message sent again to be answered",
+            20_000,
+        );
+        await until(async () => (await recovery()) === null, "the buttons to go", 20_000);
+
+        const sent = (await modelTexts(app, id)).filter((text) => text.includes("fail now"));
+
+        assert.equal(sent.length, 2, "the same message, sent again");
+    },
+);

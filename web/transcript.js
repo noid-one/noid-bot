@@ -2014,25 +2014,83 @@ function AnswerActions({ entry }) {
     </div>`;
 }
 
+const CONTEXT_ERROR =
+    /context|token limit|too long|maximum context|max_tokens|prompt is too long|exceeds.*limit/i;
+const AUTH_ERROR =
+    /auth|api[_ ]?key|unauthoriz|forbidden|\b401\b|\b403\b|sign[- ]?in|credential|invalid.*key/i;
+
+/** The newest message to Pi, as it was sent (with its list of attached files), for Retry; null when there is none. */
+function lastPromptText() {
+    const { view } = store.state;
+
+    for (let index = view.order.length - 1; index >= 0; index--) {
+        const entry = view.entries.get(view.order[index]);
+
+        if (entry?.kind === "user" && entry.text.trim() !== "") {
+            return entry.text;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * What to do next under the newest turn when it failed (`error`, with what it said) or was stopped: send the message
+ * again, go on, pick another model, compact, or sign in again. Nothing while Pi works or for who may not send now.
+ */
+function TurnRecovery({ kind, errorText = "" }) {
+    const { view, me } = store.state;
+    const [working, setWorking] = useState(false);
+    const blocked = collab() && view.turns?.on && view.turns.driver !== me?.id;
+
+    if (!canSteer() || view.live.busy || blocked) {
+        return null;
+    }
+
+    const run = async (action) => {
+        setWorking(true);
+        await attempt(action);
+        setWorking(false);
+    };
+
+    const button = (label, onClick) =>
+        html`<button class="answer-tool" disabled=${working} onClick=${onClick}>${label}</button>`;
+
+    if (kind === "stopped") {
+        return html`<div class="turn-recovery" data-part="turn-recovery">
+            ${button("Continue", () => run(() => actions.submit("Continue", [])))}
+        </div>`;
+    }
+
+    const retryText = lastPromptText();
+
+    return html`<div class="turn-recovery" data-part="turn-recovery">
+        ${retryText !== null && button("Retry", () => run(() => actions.submit(retryText, [])))}
+        ${button("Switch model", () => openSheet({ type: "model" }))}
+        ${CONTEXT_ERROR.test(errorText) && button("Compact", () => run(() => actions.compact()))}
+        ${AUTH_ERROR.test(errorText) && button("Providers", () => openSheet({ type: "providers" }))}
+    </div>`;
+}
+
 /**
  * How one of Pi's answers ended, under its last words: a failed request, a stop, a cut at the output limit (the words
- * end mid-way), or the answer's actions.
+ * end mid-way), or the answer's actions. The newest turn's failure or stop offers what to do next (`latest`).
  */
-function AnswerEnd({ entry }) {
+function AnswerEnd({ entry, latest }) {
     // A final answer (not a step between tool calls) with something to say gets reactions and the discuss row.
     const answer = collab() && entry.stopReason !== "toolUse" && entry.blocks.some(says);
+    const error = entry.error ?? "The model request failed.";
 
-    return html`${
-        entry.stopReason === "error" &&
-        html`<div class="error-box">${entry.error ?? "The model request failed."}</div>`
-    }
+    return html`${entry.stopReason === "error" && html`<div class="error-box">${error}</div>`}
+    ${entry.stopReason === "error" && latest && html`<${TurnRecovery} kind="error" errorText=${error} />`}
     ${entry.stopReason === "aborted" && html`<div class="muted small">Stopped.</div>`}
+    ${entry.stopReason === "aborted" && latest && html`<${TurnRecovery} kind="stopped" />`}
     ${entry.stopReason === "length" && html`<div class="muted small">Cut off at the model's output limit.</div>`}
     ${answer && html`<${AnswerActions} entry=${entry} />`}`;
 }
 
 /** A run of Pi's words: plain prose, and how the answer ended when they are its last. */
-function Reply({ item, conversationId }) {
+function Reply({ item, conversationId, latest }) {
     const [fresh] = useState(() => settledFor !== null && settledFor === conversationId);
     const { entry, blocks } = item;
 
@@ -2050,7 +2108,7 @@ function Reply({ item, conversationId }) {
                 cache=${!growing}
             />`;
         })}
-        ${item.end && html`<${AnswerEnd} entry=${entry} />`}
+        ${item.end && html`<${AnswerEnd} entry=${entry} latest=${latest} />`}
     </div>`;
 }
 
@@ -2410,8 +2468,11 @@ function callDeps(block, results, slots, approvals) {
     return deps;
 }
 
-/** What a run of Pi's words shows besides its text: the answer's reactions and pin, and who is looking. */
-function replyDeps(item) {
+/**
+ * What a run of Pi's words shows besides its text: the answer's reactions and pin, who is looking, and, on the newest
+ * (`latest`), whether what to do next shows: not while Pi works, nor while someone else drives.
+ */
+function replyDeps(item, latest, busy) {
     const { view, users, me, server } = store.state;
     const { entry } = item;
     const reactions = view.reactions?.[entry.id];
@@ -2421,6 +2482,10 @@ function replyDeps(item) {
         item.blocks.length,
         item.end,
         item.anchor,
+        latest,
+        latest && busy,
+        latest && view.turns?.on,
+        latest && view.turns?.driver,
         users,
         me,
         server,
@@ -2493,8 +2558,10 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
         }
 
         if (item.type === "reply") {
-            return html`<${Memo} key=${item.key} deps=${replyDeps(item)}>
-                <${Reply} item=${item} conversationId=${conversationId} />
+            const latest = !past && index === items.length - 1;
+
+            return html`<${Memo} key=${item.key} deps=${replyDeps(item, latest, busy)}>
+                <${Reply} item=${item} conversationId=${conversationId} latest=${latest} />
             <//>`;
         }
 
@@ -2563,6 +2630,7 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
             group,
             html`<div key=${`${item.key}:stopped`} class="reply" data-part="reply">
                 <div class="muted small">Stopped.</div>
+                <${TurnRecovery} kind="stopped" />
             </div>`,
         ];
     });
@@ -3276,7 +3344,8 @@ export function Transcript() {
                 failure &&
                 html`<div class="error-box run-failure" data-part="run-failure" role="alert">
                     Run failed: ${failure}
-                </div>`
+                </div>
+                <${TurnRecovery} kind="error" errorText=${failure} />`
             }
             ${
                 (busy || compacting) &&
