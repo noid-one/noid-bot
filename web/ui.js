@@ -7,7 +7,7 @@ import { Component, createContext, h } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useDragToClose } from "./gestures.js";
 import { highlight, langOf } from "./highlight.js";
-import { blockMath, inlineMath } from "./math.js";
+import { blockMath, inlineMath, inlineMathStart } from "./math.js";
 import { fenceFor, markdownRevision, mathOn, mountMath } from "./markdown-ext.js";
 import { actions, filesShown, notify, openSheet, store } from "./store.js";
 
@@ -118,9 +118,9 @@ marked.use({
         {
             name: "pocketBlockMath",
             level: "block",
-            // Only `$$` at the start of a line: marked cuts the paragraph there, and joins its parts with a line break.
+            // Only `$$` or `\[` at the start of a line: marked cuts the paragraph there, and joins its parts with a line break.
             start: (src) => {
-                const found = mathOn() ? /\n {0,3}\$\$/.exec(src) : null;
+                const found = mathOn() ? /\n {0,3}(?:\$\$|\\\[)/.exec(src) : null;
 
                 return found === null ? undefined : found.index + 1;
             },
@@ -134,11 +134,26 @@ marked.use({
         {
             name: "pocketInlineMath",
             level: "inline",
-            start: (src) => (mathOn() ? src.indexOf("$") : undefined),
+            start: (src) => {
+                if (!mathOn()) {
+                    return undefined;
+                }
+
+                const at = inlineMathStart(src);
+
+                return at === -1 ? undefined : at;
+            },
             tokenizer(src) {
                 const found = mathOn() && inlineMath(src);
 
-                return found ? { type: "pocketInlineMath", ...found } : undefined;
+                if (found) {
+                    return { type: "pocketInlineMath", ...found };
+                }
+
+                // A `$$` that is no math stays text whole, so its second `$` cannot open math of its own.
+                const run = mathOn() ? /^\$\$+/.exec(src)?.[0] : undefined;
+
+                return run ? { type: "text", raw: run, text: run } : undefined;
             },
             renderer: (token) => mathMarker(token.text, token.display),
         },
