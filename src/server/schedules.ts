@@ -233,7 +233,7 @@ export class Schedules {
         // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same way.
         const held =
             stopped === undefined && schedule.every !== undefined
-                ? await this.#quotaHeld(runtime, schedule, context)
+                ? await this.#quotaHeld(runtime.conversationId, runtime.now(), schedule, context)
                 : undefined;
 
         if (held !== undefined) {
@@ -354,7 +354,8 @@ export class Schedules {
 
     /** When the quota the schedule's last run failed on resets, while that is still to come. */
     async #quotaHeld(
-        runtime: Runtime,
+        conversationId: ConversationId,
+        now: number,
         schedule: Schedule,
         context: Context,
     ): Promise<number | undefined> {
@@ -368,7 +369,7 @@ export class Schedules {
         const failure =
             known?.requestId === last.requestId
                 ? known.failure
-                : await this.#runFailure(runtime.conversationId, schedule.id, last, context);
+                : await this.#runFailure(conversationId, schedule.id, last, context);
 
         if (failure === undefined) {
             return undefined;
@@ -379,7 +380,7 @@ export class Schedules {
         const provider = failure.provider ?? last.provider;
 
         if (provider !== undefined) {
-            const now = (await this.#app.agentState(runtime.conversationId))?.model?.provider;
+            const now = (await this.#app.agentState(conversationId))?.model?.provider;
 
             if (now !== undefined && now !== provider) {
                 return undefined;
@@ -388,7 +389,14 @@ export class Schedules {
 
         const reset = quotaReset(failure.message, failure.at);
 
-        return reset !== undefined && reset > runtime.now() ? reset : undefined;
+        return reset !== undefined && reset > now ? reset : undefined;
+    }
+
+    /** When the quota a repeat's last run failed on resets, while its next runs wait for it: what the tick holds for. */
+    heldUntil(conversationId: ConversationId, schedule: Schedule): Promise<number | undefined> {
+        return schedule.every === undefined
+            ? Promise.resolve(undefined)
+            : this.#quotaHeld(conversationId, this.#app.now(), schedule, context);
     }
 
     /**

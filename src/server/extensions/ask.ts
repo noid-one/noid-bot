@@ -82,6 +82,21 @@ export default function createAsk(host: PocketHost) {
                 })),
                 multiple: each.multiSelect === true,
             }));
+
+            // A model sometimes fills the schema with "placeholder" and "x"/"y": a card that asks nothing would hold the
+            // run until someone answers or the time is out. A real short question, such as "Proceed?" with Yes/No, passes.
+            if (
+                questions.some(
+                    (each) =>
+                        !/\s/.test(each.question) &&
+                        each.options.every((option) => [...option.label].length === 1),
+                )
+            ) {
+                throw new Error(
+                    "ask needs the actual question and answers for the person. If you do not need to ask, continue without it.",
+                );
+            }
+
             let reply = await api.memo<Reply>("pocket.ask", context);
 
             if (reply === undefined) {

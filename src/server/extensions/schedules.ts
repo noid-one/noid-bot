@@ -9,6 +9,7 @@ import type { Schedule } from "../docs.ts";
 import { obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
 import type { PocketHost } from "../host.ts";
+import { snippet } from "../projection.ts";
 import { SCHEDULED_PREFIX, SCHEDULES_EXTENSION } from "../schedules.ts";
 import { describeMoment, describeRepeat, WHEN_HELP } from "../when.ts";
 
@@ -50,9 +51,27 @@ export default function createSchedules(host: PocketHost) {
             if (args.action === "list") {
                 const items = await host.schedules.list(api.conversationId);
 
-                return reply(
-                    items.length === 0 ? "Nothing is scheduled." : items.map(line).join("\n"),
+                if (items.length === 0) {
+                    return reply("Nothing is scheduled.");
+                }
+
+                const outcomes = await host.schedules.outcomes(api.conversationId);
+                const lines = await Promise.all(
+                    items.map(async (item) => {
+                        const last = outcomes[item.id]?.[0];
+
+                        if (last?.status !== "failed") {
+                            return line(item);
+                        }
+
+                        const held = await host.schedules.heldUntil(api.conversationId, item);
+                        const why = `last run failed: ${snippet(last.error ?? "", 120)}`;
+
+                        return `${line(item)} (${why}${held === undefined ? "" : `; held until its quota resets, ${describeMoment(held, item.zone)}`})`;
+                    }),
                 );
+
+                return reply(lines.join("\n"));
             }
 
             if (args.action === "cancel") {
