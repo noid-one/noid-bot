@@ -24,13 +24,53 @@ const questions = [
     { header: "Database", question: "Which database?", options, multiSelect: false },
     { header: "Parts", question: "Which parts?", options, multiSelect: true },
 ];
+
+type Ask = {
+    header: string;
+    question: string;
+    options: { label: string; description?: string }[];
+    multiSelect: boolean;
+};
+const filler = {
+    header: "Q",
+    question: "placeholder",
+    options: [{ label: "x" }, { label: "y" }],
+    multiSelect: false,
+};
+const short = {
+    header: "Go",
+    question: "Proceed?",
+    options: [{ label: "Yes" }, { label: "No" }],
+    multiSelect: false,
+};
 const app = await openApp(
     scriptedModel((request) => {
         const { role, text } = lastText(request as never);
 
-        return role === "toolResult" || !text.endsWith("ask me")
-            ? fauxAssistantMessage([fauxText(`ok: ${text}`)])
-            : fauxAssistantMessage([fauxToolCall("ask", { questions })], { stopReason: "toolUse" });
+        const asking = (asked: Ask[]) =>
+            fauxAssistantMessage([fauxToolCall("ask", { questions: asked })], {
+                stopReason: "toolUse",
+            });
+
+        if (role === "toolResult") {
+            return fauxAssistantMessage([fauxText(`ok: ${text}`)]);
+        }
+
+        if (text.endsWith("ask filler")) {
+            return asking([filler]);
+        }
+
+        if (text.endsWith("ask half filler")) {
+            return asking([...questions, filler]);
+        }
+
+        if (text.endsWith("ask short")) {
+            return asking([short]);
+        }
+
+        return text.endsWith("ask me")
+            ? asking(questions)
+            : fauxAssistantMessage([fauxText(`ok: ${text}`)]);
     }),
 );
 const stored = async (id: number) =>
@@ -98,4 +138,32 @@ test("a bot asks without an approval of its own, and goes on when nobody answers
 
     assert.deepEqual(app.approvals.forConversation(bot.id), []);
     assert.doesNotMatch(await stored(bot.id), /denied this ask call/);
+});
+
+test("a filler question is refused with a tool error, and a real short one is not", async () => {
+    for (const [text, refused] of [
+        ["ask filler", true],
+        ["ask half filler", true],
+        ["ask short", false],
+    ] as const) {
+        const id = await newSession(app);
+
+        await app.commands.submit(id, owner(app), { text, requestId: `ask-${text}` });
+
+        if (refused) {
+            await until(async () => (await stored(id)).includes("ok: <harness>"), text);
+            assert.match(await stored(id), /\[error\] ask needs the actual question/);
+            assert.deepEqual(app.approvals.forConversation(id), [], `${text}: no card`);
+        } else {
+            await until(() => app.approvals.forConversation(id).length === 1, "the card");
+            assert.equal(app.approvals.forConversation(id)[0]!.reason, "Proceed?");
+            await app.answerApproval(
+                app.approvals.forConversation(id)[0]!.id,
+                true,
+                owner(app),
+                false,
+                { q1: "Yes" },
+            );
+        }
+    }
 });
