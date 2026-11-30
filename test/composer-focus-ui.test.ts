@@ -171,6 +171,52 @@ test(
     },
 );
 
+test(
+    "Tab completes a command that takes no text, without running it (pi-pocket 7bf896a9)",
+    real,
+    async () => {
+        await home(VIEWPORTS.desktop);
+        await page.navigate(`${base}/s/${Number(one)}`);
+        await opened(one);
+        await page.type({ selector: BOX }, "/clea");
+        await until(
+            () =>
+                inPage<boolean>(
+                    `return JSON.stringify(document.querySelector('.commands [role="option"]') !== null)`,
+                ),
+            "suggestions shown",
+        );
+        await page.press("Tab");
+        await page.evaluate(`
+        for (let frame = 0; frame < 10; frame++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+    `);
+        assert.equal(
+            await inPage<string>(`return JSON.stringify(document.querySelector('${BOX}').value)`),
+            "/clear",
+        );
+    },
+);
+
+test("a held Up stops at the start of a draft (pi-pocket 7bf896a9)", real, async () => {
+    await home(VIEWPORTS.desktop);
+    await page.navigate(`${base}/s/${Number(one)}`);
+    await opened(one);
+    await page.type({ selector: BOX }, "held draft");
+    await page.press("Home");
+    await page.evaluate(`
+        document.querySelector(${JSON.stringify(BOX)}).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowUp", repeat: true, bubbles: true, cancelable: true }),
+        );
+    `);
+    await page.evaluate(`await new Promise((resolve) => requestAnimationFrame(resolve));`);
+    assert.equal(
+        await inPage<string>(`return JSON.stringify(document.querySelector('${BOX}').value)`),
+        "held draft",
+    );
+});
+
 test("words typed while a message sends stay in the box (rakazo 11aaeeb52)", real, async () => {
     await home(VIEWPORTS.desktop);
     await page.navigate(`${base}/s/${Number(two)}`);

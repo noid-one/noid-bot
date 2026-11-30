@@ -809,10 +809,10 @@ export function Composer() {
         });
     };
 
-    /** A tapped suggestion: commands that take text, and prompt templates, fill the box; the others run at once. */
-    const choose = (command) => {
-        if (command.args || command.template) {
-            update(`/${command.name} `);
+    /** A tapped suggestion: commands that take text, and prompt templates, fill the box; the others run at once unless `completeOnly`. */
+    const choose = (command, { completeOnly = false } = {}) => {
+        if (completeOnly || command.args || command.template) {
+            update(`/${command.name}${command.args || command.template ? " " : ""}`);
             focusEnd();
         } else {
             runCommand({ command, arg: "" }, `/${command.name}`);
@@ -985,7 +985,8 @@ export function Composer() {
         if (event.key === "ArrowUp") {
             const starts =
                 text === "" ||
-                element.selectionStart === 0 ||
+                // A held key stops at the start of a draft instead of running on into sent messages.
+                (element.selectionStart === 0 && !event.repeat) ||
                 (browsing !== null && !text.slice(0, element.selectionStart).includes("\n"));
 
             if (!starts) {
@@ -1127,13 +1128,18 @@ export function Composer() {
                 return;
             }
 
-            // Tab completes; Enter completes too, unless the name is typed out already, which runs it.
+            // Tab only completes, so a command never runs by surprise; Enter completes too, unless the name is typed out
+            // already, which runs it.
+            if (event.key === "Tab") {
+                event.preventDefault();
+                choose(chosen, { completeOnly: true });
+
+                return;
+            }
+
             const typedOut = parsed && text.trim() === `/${chosen.name}`;
 
-            if (
-                event.key === "Tab" ||
-                (event.key === "Enter" && !event.shiftKey && !coarse && !typedOut)
-            ) {
+            if (event.key === "Enter" && !event.shiftKey && !coarse && !typedOut) {
                 event.preventDefault();
                 choose(chosen);
 
