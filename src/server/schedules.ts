@@ -380,9 +380,9 @@ export class Schedules {
         const provider = failure.provider ?? last.provider;
 
         if (provider !== undefined) {
-            const now = (await this.#app.agentState(conversationId))?.model?.provider;
+            const current = (await this.#app.agentState(conversationId))?.model?.provider;
 
-            if (now !== undefined && now !== provider) {
+            if (current !== undefined && current !== provider) {
                 return undefined;
             }
         }
