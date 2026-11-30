@@ -330,6 +330,43 @@ test("a quota hold is its provider's: a session moved to another provider runs",
     await app.commands.cancelSchedule(id, owner(app), repeat.id);
 });
 
+test("the schedule tool's list says why a repeat did not run: its last failure, and a hold for a quota (rakazo 4a146ae19)", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const quiet = await app.commands.schedule(id, owner(app), {
+        when: "every 3h quiet",
+        zone: "UTC",
+    });
+
+    const listed = async () => {
+        await say(id, "list them");
+
+        const text = JSON.stringify(await app.transcripts.allEntries(id as never, true));
+
+        return text.slice(text.lastIndexOf("tool said"));
+    };
+
+    await loadTools(app, id, "schedule");
+    assert.doesNotMatch(await listed(), /last run failed/, "nothing has run yet");
+    await restartLater(21);
+    await until(
+        async () => (await items(id)).find((item) => item.id === repeat.id)?.runs === 1,
+        "the first run",
+    );
+    await until(() => !app.isBusy(id), "the run to end");
+
+    const failed = await listed();
+
+    assert.match(failed, /last run failed: Monthly usage limit reached/);
+    assert.match(failed, /held until its quota resets/);
+    assert.equal(failed.match(/last run failed/g)?.length, 1, "only the repeat that failed");
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+    await app.commands.cancelSchedule(id, owner(app), quiet.id);
+});
+
 test("Pi schedules, lists, and cancels its own messages with its tool", async () => {
     const id = await newSession(app);
 
