@@ -39,3 +39,59 @@ test("display math supports one or more lines", () => {
     assert.deepEqual(blockMath("$$\nx+y\n$$\n"), { raw: "$$\nx+y\n$$\n", text: "x+y" });
     assert.equal(blockMath("$$\n$$"), null);
 });
+
+const { inlineMathStart } = (await import(new URL("../web/math.js", import.meta.url).href)) as {
+    inlineMathStart(src: string): number;
+};
+
+test("inline math accepts \\(…\\) and keeps escapes, spaces and lines in order", () => {
+    assert.deepEqual(inlineMath("\\(x^2\\) rest"), {
+        raw: "\\(x^2\\)",
+        text: "x^2",
+        display: false,
+    });
+    assert.deepEqual(inlineMath("\\( a \\)"), { raw: "\\( a \\)", text: " a ", display: false });
+    assert.deepEqual(inlineMath("\\(a\\\\b\\)"), {
+        raw: "\\(a\\\\b\\)",
+        text: "a\\\\b",
+        display: false,
+    });
+    assert.deepEqual(inlineMath("\\(a\\)b"), { raw: "\\(a\\)", text: "a", display: false });
+    assert.equal(inlineMath("\\(\\)"), null);
+    assert.equal(inlineMath("\\(x"), null);
+    assert.equal(inlineMath("\\(x\n\ny\\)"), null);
+    assert.equal(inlineMath("\\[x\\]"), null);
+    assert.equal(inlineMath(`\\(${"x".repeat(MATH_LIMIT + 1)}\\)`), null);
+});
+
+test("a price tier of dollar signs is text, not display math", () => {
+    assert.equal(inlineMath("$$) or Sushi ($$)"), null);
+    assert.equal(inlineMath("$$] or ($$"), null);
+    assert.equal(inlineMath("$$ or Sushi ($$"), null);
+    assert.equal(inlineMath("$$5) or ($$10)"), null);
+    assert.equal(inlineMath("$$x $$"), null);
+    assert.deepEqual(inlineMath("$$x+y$$ rest"), { raw: "$$x+y$$", text: "x+y", display: true });
+});
+
+test("inline math starts at a $ or at a \\( that is not escaped", () => {
+    assert.equal(inlineMathStart("plain"), -1);
+    assert.equal(inlineMathStart("a $x$"), 2);
+    assert.equal(inlineMathStart("a \\(x\\)"), 2);
+    assert.equal(inlineMathStart("\\(x\\) and $y$"), 0);
+    assert.equal(inlineMathStart("$y$ and \\(x\\)"), 0);
+    assert.equal(inlineMathStart("a \\\\(x\\)"), -1);
+    assert.equal(inlineMathStart("a \\\\\\(x\\)"), 4);
+    assert.equal(inlineMathStart("a \\\\(x) b \\(y\\)"), 10);
+});
+
+test("display math accepts \\[…\\] on a line of its own", () => {
+    assert.deepEqual(blockMath("\\[C = 2\\pi r\\]\nrest"), {
+        raw: "\\[C = 2\\pi r\\]\n",
+        text: "C = 2\\pi r",
+    });
+    assert.deepEqual(blockMath("\\[\nx+y\n\\]\n"), { raw: "\\[\nx+y\n\\]\n", text: "x+y" });
+    assert.deepEqual(blockMath("  \\[x\\]"), { raw: "  \\[x\\]", text: "x" });
+    assert.equal(blockMath("\\[\n\\]"), null);
+    assert.equal(blockMath("\\\\[x\\]"), null);
+    assert.equal(blockMath("\\[x"), null);
+});
