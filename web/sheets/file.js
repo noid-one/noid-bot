@@ -8,6 +8,7 @@ import { HtmlPreview } from "../rich.js";
 import { RunFrame } from "../run-frame.js";
 import { actions, canSteer, closeSheet, insertIntoComposer, notify, store } from "../store.js";
 import {
+    Clip,
     copyText,
     downloadUrl,
     fileUrl,
@@ -135,6 +136,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
             file?.kind === "image" &&
             html`<img class="file-image" src=${fileUrl(file.path)} alt=${name} />`
         }
+        ${file?.kind === "video" && html`<${Clip} src=${fileUrl(file.path)} name=${name} />`}
         ${
             file?.kind === "binary" &&
             html`<p class="muted">A binary file: nothing to show as text.</p>`

@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, createReadStream, openSync, readFileSync, readSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import { extname, join, normalize, posix, sep } from "node:path";
 import { APP_ROOT } from "../config.ts";
 import { HttpError } from "../errors.ts";
@@ -53,6 +54,10 @@ export const TYPES: Record<string, string> = {
     ".pdf": "application/pdf",
     ".txt": "text/plain; charset=utf-8",
     ".md": "text/markdown; charset=utf-8",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
 };
 
 /** File types the image route shows; the bytes must match too (see `sniffImage`). */
@@ -467,6 +472,133 @@ export function serveImage(request: IncomingMessage, response: ServerResponse, f
     createReadStream(file)
         .on("error", () => response.destroy())
         .pipe(response);
+}
+
+/** The video type of a file the file route plays (`serveVideo`), by its name. */
+export const videoType = (file: string): string | undefined => {
+    const type = TYPES[extname(file).toLowerCase()];
+
+    return type?.startsWith("video/") ? type : undefined;
+};
+
+/** Whether a file's first bytes are an MP4 or QuickTime file (`ftyp` box) or a WebM one (EBML header). */
+function sniffVideo(head: Buffer): boolean {
+    return (
+        head.subarray(4, 8).toString("latin1") === "ftyp" ||
+        head.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+    );
+}
+
+/**
+ * The bytes a `Range` header asks for, `[start, end]` inclusive; `undefined` for the whole file (no header, or one this
+ * server does not split, such as several ranges); `null` when it asks only for bytes past the end.
+ */
+export function byteRange(
+    header: string | undefined,
+    size: number,
+): [number, number] | null | undefined {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "");
+
+    if (match === null || (match[1] === "" && match[2] === "")) {
+        return undefined;
+    }
+
+    if (match[1] === "") {
+        const suffix = Number(match[2]);
+
+        return suffix === 0 || size === 0 ? null : [Math.max(0, size - suffix), size - 1];
+    }
+
+    const start = Number(match[1]);
+    const end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
+
+    if (start > end) {
+        return start >= size ? null : undefined;
+    }
+
+    return [start, end];
+}
+
+/**
+ * A video file from this machine, for attachments and `![clip](path)` in replies. Sent in the parts the player asks
+ * for: it loads the start to show a still, then only what is played or sought to.
+ */
+export function serveVideo(request: IncomingMessage, response: ServerResponse, file: string): void {
+    const type = videoType(file);
+
+    if (type === undefined) {
+        throw new HttpError(415, "Only video files can be played");
+    }
+
+    let size: number;
+    let mtime: number;
+    let video: boolean;
+
+    try {
+        const stats = statSync(file);
+
+        if (!stats.isFile()) {
+            throw new Error("not a file");
+        }
+
+        size = stats.size;
+        mtime = stats.mtimeMs;
+        const head = Buffer.alloc(12);
+        const fd = openSync(file, "r");
+
+        try {
+            video = sniffVideo(head.subarray(0, readSync(fd, head, 0, head.length, 0)));
+        } finally {
+            closeSync(fd);
+        }
+    } catch {
+        throw new HttpError(404, "Video not found");
+    }
+
+    if (!video) {
+        throw new HttpError(415, "That file is not a video");
+    }
+
+    const etag = `"${size.toString(36)}-${Math.floor(mtime).toString(36)}"`;
+    const headers = {
+        etag,
+        "accept-ranges": "bytes",
+        "cache-control": "private, no-cache",
+        "content-security-policy": "sandbox; default-src 'none'",
+        "x-content-type-options": "nosniff",
+    };
+    // A range of an older copy of the file would splice two versions: `If-Range` asks for it only if unchanged.
+    const ifRange = request.headers["if-range"];
+    const range =
+        ifRange === undefined || ifRange === etag
+            ? byteRange(request.headers.range, size)
+            : undefined;
+
+    if (range === undefined && request.headers["if-none-match"] === etag) {
+        response.writeHead(304, headers);
+        response.end();
+
+        return;
+    }
+
+    if (range === null) {
+        response.writeHead(416, { ...headers, "content-range": `bytes */${size}` });
+        response.end();
+
+        return;
+    }
+
+    const [start, end] = range ?? [0, size - 1];
+
+    response.writeHead(range === undefined ? 200 : 206, {
+        ...headers,
+        "content-type": type,
+        "content-length": String(end - start + 1),
+        ...(range === undefined ? {} : { "content-range": `bytes ${start}-${end}/${size}` }),
+    });
+
+    // A player drops its request on each seek: the file is let go of then, not held until it is read to the end.
+    pipeline(createReadStream(file, { start, end }), response).catch(() => response.destroy());
 }
 
 /** The first part of every path that is not the app's own files: those the app answers once it is open. */

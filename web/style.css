@@ -7730,6 +7730,26 @@ div.group-head {
     cursor: pointer;
 }
 
+.clips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.4rem;
+}
+
+.prompt-body > .clips:first-child {
+    margin-top: 0;
+}
+
+.clip {
+    display: block;
+    width: min(420px, 100%);
+    max-height: 460px;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-card);
+    background: #000;
+}
+
 .md img.broken {
     display: none;
 }

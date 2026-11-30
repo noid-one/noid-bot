@@ -50,6 +50,7 @@ import {
 } from "./turns.js";
 import {
     Boot,
+    Clip,
     copyText,
     entryImageUrl,
     fileUrl,
@@ -64,6 +65,7 @@ import {
     Spinner,
     splitAttachments,
     Thumb,
+    VIDEO_FILE,
 } from "./ui.js";
 import { LessonCall, memoryAvailable } from "./sheets/memory.js";
 import { cutWhole } from "./cut.js";
@@ -188,9 +190,9 @@ function authorName(entryId, view, users) {
     return undefined;
 }
 
-/** Tapping a message opens what can be done with it, unless the tap was on a link, an image, or a button in it, or ended a text selection. */
+/** Tapping a message opens what can be done with it, unless the tap was on a link, an image, a video, or a button in it, or ended a text selection. */
 function openMessage(event, entryId) {
-    if (event.target.closest("a, button") || getSelection()?.toString()) {
+    if (event.target.closest("a, button, video") || getSelection()?.toString()) {
         return;
     }
 
@@ -402,7 +404,8 @@ function UserEntry({ entry, view, users }) {
     // `/skill:name request`: the skill by name, and the request.
     const skill = SKILL.exec(body);
     const pictures = files.filter((file) => file.path && file.mime.startsWith("image/"));
-    const others = files.filter((file) => !pictures.includes(file));
+    const clips = files.filter((file) => file.path && VIDEO_FILE.test(file.path));
+    const others = files.filter((file) => !pictures.includes(file) && !clips.includes(file));
     const name = botText === undefined ? (author ?? (scheduled ? "Pi" : undefined)) : botName;
     // Your own messages take the accent; someone else's, their color; one from someone the app does not know (a name
     // the message carries, the main agent, Pi's own schedule), a quiet one.
@@ -520,6 +523,14 @@ function UserEntry({ entry, view, users }) {
                     html`<div class="thumbs">
                         ${pictures.map(
                             (file) => html`<${Thumb} src=${fileUrl(file.path)} alt=${file.name} />`,
+                        )}
+                    </div>`
+                }
+                ${
+                    clips.length > 0 &&
+                    html`<div class="clips">
+                        ${clips.map(
+                            (file) => html`<${Clip} src=${fileUrl(file.path)} name=${file.name} />`,
                         )}
                     </div>`
                 }
