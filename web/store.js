@@ -541,7 +541,21 @@ export async function api(path, body, options = {}) {
         }
     }
 
-    const response = await fetch(`/api/${path}`, init);
+    let response;
+
+    try {
+        response = await fetch(`/api/${path}`, init);
+    } catch (error) {
+        // The browser's own words for a lost network ("Failed to fetch", "Load failed") say nothing to a person.
+        if (error?.name === "TypeError") {
+            throw new Error("Cannot reach the server. Check the connection and try again.", {
+                cause: error,
+            });
+        }
+
+        throw error;
+    }
+
     const text = await response.text();
     let data;
 
@@ -936,9 +950,16 @@ store.subscribe((state) => {
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
         saveShown();
-    } else if (source?.silent?.(1.5)) {
-        // Back from the background: a stream that missed its ping died there, though it never said so.
-        connect();
+    } else if (store.state.connection === "closed" || source?.silent?.(1.5)) {
+        // Back from the background: a closed connection would wait out its pause, and a stream that missed its ping died
+        // there, though it never said so.
+        reconnectNow();
+    }
+});
+// A phone back on the network reconnects now, not after the pause that grew while it was off.
+addEventListener("online", () => {
+    if (store.state.connection === "closed") {
+        reconnectNow();
     }
 });
 
@@ -1579,6 +1600,16 @@ let pingPeriod = 0;
 let quietStreams = 0;
 
 const connected = () => store.state.connection !== "open" && store.set({ connection: "open" });
+
+/** Connect again at once, with the pauses between tries starting over; not for a tab that is signed out. */
+function reconnectNow() {
+    if (!store.state.me) {
+        return;
+    }
+
+    streamRetries = 0;
+    connect();
+}
 
 export function connect() {
     source?.close();

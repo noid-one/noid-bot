@@ -83,6 +83,39 @@ test("a tab back from the background replaces a stream that missed its ping", re
     assert.ok(after >= 2, `${after} streams: the tab came back to a stream that missed its ping`);
 });
 
+test(
+    "a closed connection reconnects at once when the network returns or the tab comes back (pi-pocket 7bf896a9)",
+    real,
+    async () => {
+        const page = await browsers.open(9);
+
+        await page.navigate(url);
+        const streams = await page.evaluate(`
+        const { connect, store } = await import("/store.js");
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const made = [], Real = EventSource;
+        globalThis.EventSource = class extends Real { constructor(...a) { super(...a); made.push(this); } };
+        connect();
+        await wait(1000);
+        // Lost, as when the phone dropped off the network: its next try waits out a pause.
+        store.set({ connection: "closed" });
+        const before = made.length;
+        dispatchEvent(new Event("online"));
+        await wait(100);
+        const online = made.length;
+        store.set({ connection: "closed" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        await wait(100);
+        return JSON.stringify({ before, online, visible: made.length });
+    `);
+        const { before, online, visible } = JSON.parse(streams) as Record<string, number>;
+
+        assert.equal(before, 1);
+        assert.equal(online, 2, "the network came back to a closed connection");
+        assert.equal(visible, 3, "the tab came back to a closed connection");
+    },
+);
+
 // A Cloudflare quick tunnel passes the first batch, then holds small events back: no ping after the first comes.
 const lan = Object.values(networkInterfaces())
     .flat()
@@ -362,5 +395,33 @@ test(
         } finally {
             far.close();
         }
+    },
+);
+
+test(
+    "a call that cannot reach the server says so in plain words (pi-pocket 7bf896a9)",
+    real,
+    async () => {
+        const page = await browsers.open(10);
+
+        await page.navigate(url);
+        const said = await page.evaluate(`
+        const { api } = await import("/store.js");
+        const real = fetch;
+        globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+        try {
+            await api("me");
+            return JSON.stringify("answered");
+        } catch (error) {
+            return JSON.stringify(error.message);
+        } finally {
+            globalThis.fetch = real;
+        }
+    `);
+
+        assert.equal(
+            JSON.parse(said),
+            "Cannot reach the server. Check the connection and try again.",
+        );
     },
 );
