@@ -11,6 +11,7 @@ import { open, opendir, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { gzip as gzipCallback } from "node:zlib";
 import { git } from "./git.ts";
+import { videoType } from "./http/assets.ts";
 
 const gzip = promisify(gzipCallback);
 
@@ -271,10 +272,13 @@ export const VIEW_BYTES = 512 * 1024;
 export const VIEW_ENTRIES = 1000;
 export const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
 
-/** A file as the viewer shows it: text, an image (loaded through the image route), a folder's entries, binary, or other (a pipe, a device). */
+/**
+ * A file as the viewer shows it: text, an image or a video (loaded through the file route), a folder's entries, binary,
+ * or other (a pipe, a device).
+ */
 export type FileView =
     | { kind: "text"; size: number; text: string; truncated: boolean }
-    | { kind: "image" | "binary" | "other"; size: number }
+    | { kind: "image" | "video" | "binary" | "other"; size: number }
     | { kind: "folder"; entries: { name: string; dir: boolean }[]; truncated: boolean };
 
 /** What the viewer shows of `file`. Throws when it is not there. */
@@ -297,6 +301,10 @@ export async function viewFile(file: string): Promise<FileView> {
 
     if (IMAGE_EXTENSIONS.test(file)) {
         return { kind: "image", size: info.size };
+    }
+
+    if (videoType(file) !== undefined) {
+        return { kind: "video", size: info.size };
     }
 
     const handle = await open(file, "r");

@@ -8,7 +8,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Attachment, SubmitRequest } from "../commands.ts";
 import { HttpError } from "../errors.ts";
 import type { CommandRequest } from "../extension-commands.ts";
-import { serveImage, serveRemoteImage, TYPES } from "./assets.ts";
+import { serveImage, serveRemoteImage, serveVideo, TYPES, videoType } from "./assets.ts";
 import { type ApiRequest, json, readJson, send } from "./io.ts";
 
 const MAX_UPLOAD = 50 * 1024 * 1024;
@@ -414,7 +414,11 @@ export async function conversationRoutes(
             );
         }
 
-        return serveImage(request, response, app.workspace.conversationFile(user, id, requested));
+        const file = app.workspace.conversationFile(user, id, requested);
+
+        return videoType(file) === undefined
+            ? serveImage(request, response, file)
+            : serveVideo(request, response, file);
     }
 
     if (third === "entry" && fourth !== undefined && method === "GET") {

@@ -89,6 +89,34 @@ export function Thumb({ src, alt = "image" }) {
     </button>`;
 }
 
+/** Video files the server plays (`videoType` in src/server/http/assets.ts). */
+export const VIDEO_FILE = /\.(mp4|m4v|mov|webm)$/i;
+
+/**
+ * Where a video starts: a tenth of a second in, so the browser shows that frame as its still from the little it loads
+ * up front (`preload="metadata"`), on phones too. The rest loads only when it plays.
+ */
+const clipStart = (src) => `${src}#t=0.1`;
+
+/** A video that plays in place, or a chip when it cannot load. */
+export function Clip({ src, name }) {
+    const [broken, setBroken] = useState(false);
+
+    if (broken) {
+        return html`<span class="chip" title="This video could not be played">🎬 ${name}</span>`;
+    }
+
+    return html`<video
+        class="clip"
+        src=${clipStart(src)}
+        controls
+        preload="metadata"
+        playsinline
+        aria-label=${name}
+        onError=${() => setBroken(true)}
+    ></video>`;
+}
+
 // ─── Markdown ──────────────────────────────────────────────────────────────────
 
 // Line breaks are each `Markdown`'s to choose (`breaks`).
@@ -338,6 +366,21 @@ function sanitize(html, fold) {
         const src = image.getAttribute("src") ?? "";
 
         if (localImage(src)) {
+            const path = /^\/api\/c\/\d+\/file\?path=([^&]*)$/.exec(src)?.[1];
+
+            // `![clip](out.mp4)`: the file route plays it. Made here, after sanitizing: a reply's own media tags are dropped.
+            if (path !== undefined && VIDEO_FILE.test(path)) {
+                const video = document.createElement("video");
+
+                video.className = "clip";
+                video.setAttribute("src", clipStart(src));
+                video.setAttribute("controls", "");
+                video.setAttribute("preload", "metadata");
+                video.setAttribute("playsinline", "");
+                video.setAttribute("aria-label", image.getAttribute("alt") || "video");
+                image.replaceWith(video);
+            }
+
             continue;
         }
 
