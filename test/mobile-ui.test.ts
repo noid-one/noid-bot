@@ -14,7 +14,7 @@ import {
     work,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -156,6 +156,8 @@ before(async () => {
 
     writeFileSync(join(work, "README.md"), "# Hello\n\nA file to read.\n");
     writeFileSync(join(work, "web.env"), "PORT=3000\nHOST=127.0.0.1\n");
+    mkdirSync(join(work, "reports", "2026"), { recursive: true });
+    writeFileSync(join(work, "reports", "2026", "summary.md"), "# Summary\n");
     app = await openApp(scriptedModel(route));
     server = createServer(
         createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
@@ -261,6 +263,56 @@ test("local Markdown file links use the viewer", real, async () => {
         "the environment file contents",
     );
 });
+
+test(
+    "a folder path in inline code opens its entries in the viewer; a lone name or a command stays code",
+    real,
+    async () => {
+        const id = await newSession(app);
+
+        await say(
+            app,
+            id,
+            "See `reports/2026/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `/error/`, and `src/app.ts`.",
+        );
+        await fresh();
+        await goTo(id);
+        await reach({ path: `/s/${id}` }, "the reply with folder paths");
+        await until(
+            async () =>
+                (await inPage<boolean>(
+                    `return JSON.stringify(document.querySelector('.reply .md code[data-path="reports/2026/"]') !== null)`,
+                )) === true,
+            "the folder path to be marked",
+        );
+        const marked = await inPage<Record<string, string | null>>(`
+        return JSON.stringify(Object.fromEntries(
+            [...document.querySelectorAll(".reply .md code")].map((code) => [code.textContent, code.getAttribute("data-path")]),
+        ));
+    `);
+
+        assert.deepEqual(marked, {
+            "reports/2026/": "reports/2026/",
+            "/tmp/out/": "/tmp/out/",
+            "ee/": null,
+            "npm run build/": null,
+            "s/foo/bar/": null,
+            "/error/": null,
+            "src/app.ts": "src/app.ts",
+        });
+        await page.evaluate(
+            `document.querySelector('.reply .md code[data-path="reports/2026/"]').click()`,
+        );
+        await reach({ sheet: "file", layers: 1 }, "the folder opened");
+        await until(
+            async () =>
+                (await inPage<boolean>(
+                    `return JSON.stringify(document.querySelector(".file-viewer")?.textContent.includes("summary.md") === true)`,
+                )) === true,
+            "the folder's entries",
+        );
+    },
+);
 
 test("completed replies show stored message times across providers", real, async () => {
     await fresh();

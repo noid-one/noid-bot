@@ -302,12 +302,93 @@ export function errorWords(text: string): string {
         .slice(0, 300)}`;
 }
 
-/** Claude Code's final result, as an answer: text and calls, or an error. */
-export function answerOf(result: {
-    is_error?: boolean;
-    result?: unknown;
-    structured_output?: { text?: unknown; tool_calls?: unknown };
-}): {
+/** A tool's parameters, as JSON Schema: what `normalizeArguments` reads of them. */
+type ParameterSchema = { properties?: Record<string, unknown> };
+
+/** Whether a property's schema takes a JSON array or object (its `type`, or one of an `anyOf`/`oneOf`). */
+function takesStructure(schema: unknown): boolean {
+    if (schema === null || typeof schema !== "object") {
+        return false;
+    }
+
+    const { type, anyOf, oneOf } = schema as { type?: unknown; anyOf?: unknown; oneOf?: unknown };
+    const types = Array.isArray(type) ? type : [type];
+
+    return (
+        types.includes("array") ||
+        types.includes("object") ||
+        [anyOf, oneOf].some((list) => Array.isArray(list) && list.some(takesStructure))
+    );
+}
+
+/** `text` read as JSON when it is a JSON array or object; undefined otherwise. */
+function structureIn(text: string): unknown {
+    if (!/^\s*[[{]/.test(text)) {
+        return undefined;
+    }
+
+    try {
+        const value: unknown = JSON.parse(text);
+
+        return value !== null && typeof value === "object" ? value : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Arguments as the tool's schema has them. Claude's answer schema can only say "an object" for each call's arguments,
+ * and Claude (Sonnet most) sometimes writes a nested array or object as JSON text, or wraps the whole arguments, as
+ * text, in an "arguments" key; pi-ai then refuses the call (live: 8 of Sonnet's 11 ask calls, 3 bash calls). Only
+ * what the schema says takes an array or object is read; a string it takes stays as it came, JSON or not.
+ */
+export function normalizeArguments(
+    args: Record<string, unknown>,
+    schema: ParameterSchema | undefined,
+): Record<string, unknown> {
+    const properties = schema?.properties;
+
+    if (properties === undefined) {
+        return args;
+    }
+
+    const keys = Object.keys(args);
+    let result = args;
+
+    if (keys.length === 1 && keys[0] === "arguments" && !("arguments" in properties)) {
+        const inner =
+            typeof args.arguments === "string" ? structureIn(args.arguments) : args.arguments;
+
+        if (inner !== null && typeof inner === "object" && !Array.isArray(inner)) {
+            result = inner as Record<string, unknown>;
+        }
+    }
+
+    let changed: Record<string, unknown> | undefined;
+
+    for (const [key, value] of Object.entries(result)) {
+        if (typeof value === "string" && takesStructure(properties[key])) {
+            const parsed = structureIn(value);
+
+            if (parsed !== undefined) {
+                changed ??= { ...result };
+                changed[key] = parsed;
+            }
+        }
+    }
+
+    return changed ?? result;
+}
+
+/** Claude Code's final result, as an answer: text and calls, or an error. `tools`: each tool's parameters, by name. */
+export function answerOf(
+    result: {
+        is_error?: boolean;
+        result?: unknown;
+        structured_output?: { text?: unknown; tool_calls?: unknown };
+    },
+    tools: ReadonlyMap<string, ParameterSchema | undefined> = new Map(),
+): {
     content: FauxContentBlock[];
     stopReason: AssistantMessage["stopReason"];
     errorMessage?: string;
@@ -343,7 +424,10 @@ export function answerOf(result: {
                   const made = fauxToolCall(
                       call.name,
                       (args !== null && typeof args === "object" && !Array.isArray(args)
-                          ? args
+                          ? normalizeArguments(
+                                args as Record<string, unknown>,
+                                tools.get(call.name),
+                            )
                           : {}) as never,
                   );
 
@@ -615,7 +699,15 @@ export function claudeCliProvider(binary: string) {
             return fauxAssistantMessage([], { stopReason: "aborted" });
         }
 
-        const answer = answerOf(result);
+        const answer = answerOf(
+            result,
+            new Map(
+                getCurrentTools(context.messages).map((tool) => [
+                    tool.name,
+                    tool.parameters as ParameterSchema,
+                ]),
+            ),
+        );
 
         return fauxAssistantMessage(answer.content, {
             stopReason: answer.stopReason,
