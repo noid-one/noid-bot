@@ -19,7 +19,8 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AuthorsDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { runningBoard } from "../src/server/running.ts";
 import {
     describeMoment,
     describeRepeat,
@@ -449,6 +450,58 @@ test("a schedule is cancelled once its person may not steer anymore or a limit i
         [],
         "neither went out",
     );
+});
+
+test("a repeat skips its times while a spend limit is reached, and goes out again once it is raised (pi-pocket c7ed30fb)", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m budget ping",
+        zone: "UTC",
+    });
+
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+
+    const item = async () =>
+        (await app.harness.snapshot(ScheduleDoc, id, context))?.items[repeat.id];
+    const skipLines = async () =>
+        ((await app.harness.snapshot(ChatDoc, id, context))?.messages ?? [])
+            .filter(
+                (each) => each.kind === "event" && each.text.startsWith("skipped “budget ping”"),
+            )
+            .map((each) => each.text);
+
+    await restartLater(21);
+    await until(async () => (await item())?.skipped === 1, "the first time to be skipped");
+    await restartLater(20);
+    await until(async () => (await item())?.skipped === 2, "the second time to be skipped");
+    assert.deepEqual(
+        await skipLines(),
+        ["skipped “budget ping” 2 times: this session reached its $1.00 spend limit."],
+        "one line, counted, that says why",
+    );
+    assert.equal((await item())?.runs, 0, "nothing went out");
+    assert.equal(
+        (await item())?.skipReason,
+        "this session reached its $1.00 spend limit",
+        "the sheet and Pi's list say why, not the queue",
+    );
+    const held = (await runningBoard(app, owner(app))).schedules.find(
+        (each) => each.id === repeat.id,
+    );
+
+    assert.equal(held?.held, "this session reached its $1.00 spend limit");
+    assert.equal(held?.skips, true, "Running now says it skips, not that it is cancelled");
+
+    // Raising the limit is enough: the next time goes out.
+    await app.spend.setSessionBudget(owner(app), id, 10);
+    await restartLater(20);
+    await until(
+        async () => (await userTexts(id)).some((text) => text.includes("[scheduled] budget ping")),
+        "the repeat to go out once the limit is raised",
+    );
+    await until(async () => (await item())?.runs === 1, "its run to count");
 });
 
 test("archiving a session says how many repeating schedules keep running there", async () => {

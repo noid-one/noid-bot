@@ -725,14 +725,14 @@ export class Room {
             decisions: this.decisions,
             schedules: Object.values(this.schedules)
                 .sort((a, b) => a.next - b.next)
-                .map(({ id, text, next, every, by, runs, skipped, skippedAt }) => ({
+                .map(({ id, text, next, every, by, runs, skipped, skippedAt, skipReason }) => ({
                     id,
                     text,
                     next,
                     ...(every === undefined ? {} : { repeat: describeRepeat(every) }),
                     ...(by === undefined ? {} : { by }),
                     runs,
-                    ...(skipped === undefined ? {} : { skipped, skippedAt }),
+                    ...(skipped === undefined ? {} : { skipped, skippedAt, skipReason }),
                 })),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({
