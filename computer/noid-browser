@@ -17,7 +17,7 @@ export DISPLAY=:100
 unset NOID_DESKTOP_HOLDER
 
 running() {
-  python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/json/version', timeout=1)" 2>/dev/null
+  python3 -I -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/json/version', timeout=1)" 2>/dev/null
 }
 
 front() {
@@ -26,7 +26,7 @@ front() {
 
 if running; then
   if [ -n "$ADDRESS" ]; then
-    python3 - "$PORT" "$ADDRESS" <<'PY'
+    python3 -I - "$PORT" "$ADDRESS" <<'PY'
 import sys, urllib.parse, urllib.request
 port, address = sys.argv[1:]
 request = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?" + urllib.parse.quote(address, safe=""), method="PUT")
