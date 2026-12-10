@@ -100,8 +100,8 @@ export const STILL_QUEUED = "its last message still waits in the queue";
 
 /**
  * Say in the chat that a schedule skipped a time, and why. Times are 10 minutes apart at least, so a session that
- * cannot take its messages for hours would get a line for each: while nothing else is said, the last line counts them
- * instead.
+ * cannot take its messages for hours would get a line for each: while nothing else is said, its line counts them
+ * instead (found among the Schedules lines at the end, as repeats skipping together take turns).
  */
 function sayWhatWasSkipped(
     chat: { messages: ChatMessage[] },
@@ -111,22 +111,22 @@ function sayWhatWasSkipped(
 ): void {
     const what = `skipped “${snippet(text, 60)}”`;
     const why = `${reason}.`;
-    const last = chat.messages.at(-1);
-    const times = /^skipped “.*” (\d+) times:/s.exec(last?.text ?? "");
 
-    if (
-        last?.kind === "event" &&
-        last.userId === SCHEDULER.id &&
-        last.name === SCHEDULER.name &&
-        last.text.startsWith(`${what}`) &&
-        last.text.endsWith(why)
-    ) {
-        const count = (times === null ? 1 : Number(times[1])) + 1;
+    for (let index = chat.messages.length - 1; index >= 0; index -= 1) {
+        const line = chat.messages[index]!;
 
-        last.text = `${what} ${count} times: ${why}`;
-        last.at = now;
+        if (line.kind !== "event" || line.userId !== SCHEDULER.id || line.name !== SCHEDULER.name) {
+            break;
+        }
 
-        return;
+        if (line.text.startsWith(what) && line.text.endsWith(why)) {
+            const times = /^skipped “.*” (\d+) times:/s.exec(line.text);
+
+            line.text = `${what} ${(times === null ? 1 : Number(times[1])) + 1} times: ${why}`;
+            line.at = now;
+
+            return;
+        }
     }
 
     addActivity(chat, SCHEDULER, `${what}: ${why}`, now);

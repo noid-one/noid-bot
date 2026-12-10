@@ -582,6 +582,40 @@ test("a time its crashed run sent counts as sent, though a spend limit is reache
     await app.commands.cancelSchedule(id, owner(app), repeat.id);
 });
 
+test("two repeats skipping at a spend limit count their skips each in one line, not a line a time", async () => {
+    const id = await newSession(app);
+    const first = await app.commands.schedule(id, owner(app), {
+        when: "every 20m alpha",
+        zone: "UTC",
+    });
+    const second = await app.commands.schedule(id, owner(app), {
+        when: "every 20m beta",
+        zone: "UTC",
+    });
+
+    await overSpendLimit(id);
+    const lines = async () =>
+        ((await app.harness.snapshot(ChatDoc, id, context))?.messages ?? [])
+            .filter((each) => each.kind === "event" && each.text.startsWith("skipped"))
+            .map((each) => each.text)
+            .sort();
+
+    for (const times of [1, 2, 3]) {
+        await restartLater(times === 1 ? 21 : 20);
+        await until(
+            async () => (await items(id)).every((item) => item.skipped === times),
+            `both to skip ${String(times)} times`,
+        );
+    }
+
+    assert.deepEqual(await lines(), [
+        "skipped “alpha” 3 times: this session reached its $1.00 spend limit.",
+        "skipped “beta” 3 times: this session reached its $1.00 spend limit.",
+    ]);
+    await app.commands.cancelSchedule(id, owner(app), first.id);
+    await app.commands.cancelSchedule(id, owner(app), second.id);
+});
+
 test("archiving a session says how many repeating schedules keep running there", async () => {
     const id = await newSession(app);
 
