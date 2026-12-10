@@ -1112,7 +1112,7 @@ function Detail({ schedule, now, steer, color, onClose, onOpen, onCancel }) {
                     schedule.waits
                         ? " It goes out once they are back."
                         : schedule.skips
-                          ? " At its time it skips that time, and goes out again once the limit is raised."
+                          ? " At its time it skips that time; once the limit is raised, it goes out at its next time."
                           : " At its time it is cancelled, unless that changes first."
                 }
             </div>`

@@ -1,6 +1,7 @@
 import {
     type App,
     cleanUp,
+    context,
     lastText,
     modelTexts,
     newSession,
@@ -25,6 +26,8 @@ import { Browsers } from "../src/server/browser.ts";
 import { findBrowser } from "../src/server/browser/discovery.ts";
 import type { BrowserPage } from "../src/server/browser/page.ts";
 import { VIEWPORTS } from "../src/server/browser/viewport.ts";
+import { addActivity } from "../src/server/collab.ts";
+import { ChatDoc } from "../src/server/docs.ts";
 import { createHandler } from "../src/server/http.ts";
 
 const chromium = findBrowser();
@@ -261,6 +264,44 @@ test("local Markdown file links use the viewer", real, async () => {
                 `return JSON.stringify(document.querySelector(".file-viewer")?.textContent.includes("PORT=3000") === true)`,
             )) === true,
         "the environment file contents",
+    );
+});
+
+test("a chat line counted again in place reaches an open tab, in its new place", real, async () => {
+    const id = await newSession(app);
+    const scheduler = { id: "pi", name: "Schedules" };
+    const chat = async (change: (messages: { text: string; at: number }[]) => void) =>
+        app.harness.commit(async (tx) => {
+            change((await tx.doc(ChatDoc, id)).messages);
+        }, context);
+    const shown = () =>
+        inPage<string[]>(`
+        const { store } = await import("/store.js");
+        return JSON.stringify(store.state.chat.filter((message) => message.kind === "event").map((message) => message.text));
+    `);
+
+    await fresh();
+    await goTo(id);
+    await reach({ path: `/s/${id}` }, "the session");
+    await app.harness.commit(async (tx) => {
+        const messages = await tx.doc(ChatDoc, id);
+
+        addActivity(messages, scheduler, "skipped “alpha”: a limit.", 1);
+        addActivity(messages, scheduler, "skipped “beta”: a limit.", 2);
+    }, context);
+    await until(async () => (await shown()).length === 2, "both lines to show");
+    // As a skip counts one again: its text changes, and it moves to the end.
+    await chat((messages) => {
+        const [line] = messages.splice(-2, 1);
+
+        line!.text = "skipped “alpha” 2 times: a limit.";
+        line!.at = 3;
+        messages.push(line!);
+    });
+    await until(
+        async () =>
+            (await shown()).join() === "skipped “beta”: a limit.,skipped “alpha” 2 times: a limit.",
+        "the counted line, last",
     );
 });
 

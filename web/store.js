@@ -458,8 +458,11 @@ function applyChat(data) {
 
     const known = new Set(data.full ? [] : state.chat.map((message) => message.id));
     const added = data.messages.filter((message) => !known.has(message.id));
+    // Lines changed in place (an event said or counted again) come again, and go last.
+    const changed = new Set(data.messages.map((message) => message.id));
+    const kept = data.full ? [] : state.chat.filter((message) => !changed.has(message.id));
 
-    store.set({ chat: (data.full ? data.messages : [...state.chat, ...added]).slice(-CHAT_LIMIT) });
+    store.set({ chat: [...kept, ...data.messages].slice(-CHAT_LIMIT) });
 
     // The People panel stays open for long: on its Pinned or Notes tab, new messages still count and show a notice.
     if (chatLogs > 0) {

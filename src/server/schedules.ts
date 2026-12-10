@@ -124,6 +124,8 @@ function sayWhatWasSkipped(
 
             line.text = `${what} ${(times === null ? 1 : Number(times[1])) + 1} times: ${why}`;
             line.at = now;
+            // Last, where its time puts it.
+            chat.messages.push(...chat.messages.splice(index, 1));
 
             return;
         }
