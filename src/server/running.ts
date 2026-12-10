@@ -517,7 +517,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
             const waits = app.schedules.waits(id);
             const held: { why: string; skips?: true } | undefined = waits
                 ? { why: "the session tools are off" }
-                : app.schedules.held(id, schedule);
+                : app.schedules.stopped(id, schedule);
 
             schedules.push({
                 id: schedule.id,

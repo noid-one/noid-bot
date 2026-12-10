@@ -132,21 +132,6 @@ function sayWhatWasSkipped(
     addActivity(chat, SCHEDULER, `${what}: ${why}`, now);
 }
 
-/** Count a skipped time on a schedule, and say it in the chat: a repeat goes on to its next time. */
-function skipTime(
-    item: Schedule,
-    chat: { messages: ChatMessage[] },
-    reason: string,
-    now: number,
-): void {
-    item.skipped = (item.skipped ?? 0) + 1;
-    item.skippedAt = now;
-    item.skipReason = reason;
-    // A one-time message has no next time; it never has a message of its own waiting either.
-    item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
-    sayWhatWasSkipped(chat, item.text, reason, now);
-}
-
 export type ScheduleRequest = {
     /** When it goes out (`in 30m`, `every weekday 8:00`, …), followed by the message unless `text` is given. */
     when: string;
@@ -237,34 +222,33 @@ export class Schedules {
         // Sent as the person who set it up, so it shows as theirs. Pi's own are sent as Pi's, but as the work of whom Pi
         // worked for when it set them up.
         const requestId = sendingRequest(schedule, String(schedule.runs));
-        const stopped = this.held(conversationId, schedule);
+        // Run again after a crash, this phase may find this time's message sent already: it went out, so it counts as
+        // sent, whatever would stop, skip or hold it now.
+        const sent = await this.#queued(runtime, requestId, context, true);
+        const stopped = sent ? undefined : this.stopped(conversationId, schedule);
+
         // Its last message, not yet in the transcript: the session has not taken it, so another would only wait too.
-        const waiting =
+        if (
+            !sent &&
             stopped === undefined &&
             schedule.runs > 0 &&
             (await this.#queued(
                 runtime,
                 sendingRequest(schedule, String(schedule.runs - 1)),
                 context,
-            )) &&
-            // Run again after a crash, this phase may find its own message sent already: that one counts as sent.
-            !(await this.#queued(runtime, requestId, context, true));
-
-        if (waiting) {
+            ))
+        ) {
             return this.#skip(id, runtime, context, STILL_QUEUED);
         }
 
-        // A spend limit the owner can raise skips this time of a repeat, unless it went out already (a run again).
-        if (stopped?.skips === true && !(await this.#queued(runtime, requestId, context, true))) {
+        // A spend limit the owner can raise skips this time of a repeat.
+        if (stopped?.skips === true) {
             return this.#skip(id, runtime, context, stopped.why);
         }
 
         // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same way.
-        // Unless this time went out already (a run again after a crash): then it is sent, and counts.
         const held =
-            stopped === undefined &&
-            schedule.every !== undefined &&
-            !(await this.#queued(runtime, requestId, context, true))
+            !sent && stopped === undefined && schedule.every !== undefined
                 ? await this.#quotaHeld(runtime.conversationId, runtime.now(), schedule, context)
                 : undefined;
 
@@ -277,7 +261,7 @@ export class Schedules {
         const sends = stopped === undefined && held === undefined;
         const provider = sends ? await this.#providerOf(conversationId) : undefined;
 
-        if (sends) {
+        if (sends && !sent) {
             await conversation.submit(
                 { type: "input", content: schedule.content, whenBusy: "followUp", requestId },
                 context,
@@ -292,12 +276,7 @@ export class Schedules {
                 return finished;
             }
 
-            // Run again after a crash, this phase may find a limit that the message it sent already crossed: the message
-            // went out all the same, and the schedule goes on to its next time, where it is checked again.
-            if (
-                stopped !== undefined &&
-                (await tx.submissionByRequest(conversationId, requestId)) === undefined
-            ) {
+            if (stopped !== undefined) {
                 delete doc.items[id];
                 addActivity(
                     await tx.doc(ChatDoc, conversationId),
@@ -470,7 +449,14 @@ export class Schedules {
                 return finished;
             }
 
-            skipTime(item, await tx.doc(ChatDoc, conversationId), reason, runtime.now());
+            const now = runtime.now();
+
+            item.skipped = (item.skipped ?? 0) + 1;
+            item.skippedAt = now;
+            item.skipReason = reason;
+            // A one-time message has no next time; it never has a message of its own waiting either.
+            item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
+            sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, reason, now);
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
@@ -498,7 +484,7 @@ export class Schedules {
      * spend limit is reached (`skips`: a repeat skips that time instead, as the owner can raise the limit). Undefined
      * when it may go out.
      */
-    held(
+    stopped(
         conversationId: ConversationId,
         schedule: Schedule,
     ): { who: { id: string; name: string }; why: string; skips?: true } | undefined {
@@ -693,7 +679,7 @@ export class Schedules {
             );
         }
 
-        const stopped = this.held(conversationId, schedule);
+        const stopped = this.stopped(conversationId, schedule);
 
         if (stopped !== undefined) {
             throw new HttpError(409, `It cannot go out: ${stopped.why}.`);

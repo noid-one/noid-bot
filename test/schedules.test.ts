@@ -544,6 +544,42 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
     await until(async () => (await item())?.runs === 1, "its run to count");
 });
 
+test("a time its crashed run sent counts as sent, though a spend limit is reached now", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m crossed ping",
+        zone: "UTC",
+    });
+    const schedule = (await items(id))[0]!;
+
+    // A run of the first time sent its message, which crossed the limit, then the server stopped before it wrote that
+    // down: the run again finds the limit reached, and must count the message as sent, not skip the time.
+    await (await app.harness.conversation(id, context))!.submit(
+        {
+            type: "input",
+            content: schedule.content,
+            whenBusy: "followUp",
+            requestId: sendingRequest(schedule, "0"),
+        },
+        context,
+    );
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await restartLater(21);
+    await until(async () => (await items(id))[0]!.next > schedule.next, "the replayed tick");
+    const item = (await items(id))[0]!;
+
+    assert.equal(item.runs, 1, "the message that went out counts");
+    assert.equal(item.skipped, undefined, "the time is not skipped");
+    assert.equal(
+        item.history?.at(-1)?.requestId,
+        sendingRequest(schedule, "0"),
+        "and is in its history",
+    );
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
 test("archiving a session says how many repeating schedules keep running there", async () => {
     const id = await newSession(app);
 
