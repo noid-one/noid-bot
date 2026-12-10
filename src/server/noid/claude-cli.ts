@@ -305,20 +305,25 @@ export function errorWords(text: string): string {
 /** A tool's parameters, as JSON Schema: what `normalizeArguments` reads of them. */
 type ParameterSchema = { properties?: Record<string, unknown> };
 
-/** Whether a property's schema takes a JSON array or object (its `type`, or one of an `anyOf`/`oneOf`). */
-function takesStructure(schema: unknown): boolean {
+/** The JSON types a property's schema names: its `type`, and those of each `anyOf`/`oneOf` branch. */
+function typesOf(schema: unknown): unknown[] {
     if (schema === null || typeof schema !== "object") {
-        return false;
+        return [];
     }
 
     const { type, anyOf, oneOf } = schema as { type?: unknown; anyOf?: unknown; oneOf?: unknown };
-    const types = Array.isArray(type) ? type : [type];
 
-    return (
-        types.includes("array") ||
-        types.includes("object") ||
-        [anyOf, oneOf].some((list) => Array.isArray(list) && list.some(takesStructure))
-    );
+    return [
+        ...(Array.isArray(type) ? type : [type]),
+        ...[anyOf, oneOf].flatMap((list) => (Array.isArray(list) ? list.flatMap(typesOf) : [])),
+    ];
+}
+
+/** Whether a property takes a JSON array or object and not a string: only then is text in it meant as JSON. */
+function takesStructure(schema: unknown): boolean {
+    const types = typesOf(schema);
+
+    return (types.includes("array") || types.includes("object")) && !types.includes("string");
 }
 
 /** `text` read as JSON when it is a JSON array or object; undefined otherwise. */

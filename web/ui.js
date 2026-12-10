@@ -734,14 +734,14 @@ function looksLikePath(text) {
     }
 
     // A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
-    // top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first longer than a letter
-    // (`reports/2026/`, not `ee/` or the sed command `s/foo/bar/`).
+    // top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first no letter or Perl operator
+    // (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
     const folder = "(?!\\.{1,2}/)[\\w@.+-]+";
 
     if (
         new RegExp(`^(?:~|\\.{1,2})/${folder}(?:/${folder})*/$`).test(text) ||
         new RegExp(`^/${folder}(?:/${folder})+/$`).test(text) ||
-        new RegExp(`^(?!\\w/)${folder}(?:/${folder})+/$`).test(text)
+        new RegExp(`^(?!(?:\\w|tr|q[qrwx])/)${folder}(?:/${folder})+/$`).test(text)
     ) {
         return true;
     }

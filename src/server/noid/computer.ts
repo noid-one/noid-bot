@@ -518,7 +518,15 @@ export class Computer {
 
         return spawn(
             this.#binary,
-            [...this.#hostArgs, "exec", "-i", this.container, "python3", "-I", "/opt/noid/cdp-bridge.py"],
+            [
+                ...this.#hostArgs,
+                "exec",
+                "-i",
+                this.container,
+                "python3",
+                "-I",
+                "/opt/noid/cdp-bridge.py",
+            ],
             { stdio: ["pipe", "pipe", "ignore"] },
         );
     }
@@ -637,7 +645,14 @@ export class Computer {
         let ticks: Map<string, number>;
 
         try {
-            const out = await this.#docker(["exec", this.container, "python3", "-I", "-c", WORK_SCRIPT]);
+            const out = await this.#docker([
+                "exec",
+                this.container,
+                "python3",
+                "-I",
+                "-c",
+                WORK_SCRIPT,
+            ]);
 
             ticks = new Map(
                 out

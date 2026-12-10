@@ -262,9 +262,13 @@ export class Schedules {
             );
         }
 
+        let skipped: string | undefined;
+
         await runtime.commit(async (tx) => {
             const doc = await tx.doc(ScheduleDoc, conversationId);
             const item = doc.items[id];
+
+            skipped = undefined;
 
             if (item === undefined) {
                 return finished;
@@ -290,6 +294,7 @@ export class Schedules {
                         stopped.why,
                         now,
                     );
+                    skipped = stopped.why;
 
                     return { status: "running", checkpoint: { phase: "wait" } };
                 }
@@ -320,6 +325,12 @@ export class Schedules {
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
+
+        if (skipped !== undefined) {
+            this.#app.log?.(
+                `Schedule ${id} in session ${String(conversationId)} skipped a time: ${skipped}.`,
+            );
+        }
     }
 
     /** The provider of a session's model now, as a sending keeps it (`ScheduleRun.provider`). */
