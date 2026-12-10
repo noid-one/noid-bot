@@ -30,10 +30,10 @@ test("a document changed many times is stored as a recent base and a few deltas"
             `SELECT count(*) AS revisions FROM document_revisions WHERE document_id =
                 (SELECT id FROM documents WHERE kind = ? AND retired_at IS NULL)`,
         )
-        .get(JSON.stringify(FolderFavoritesDoc.definition.kind)) as { revisions: number };
+        .get(FolderFavoritesDoc.definition.kind) as { revisions: number };
 
     db.close();
-    assert.ok(revisions <= 65, `${revisions} revisions`);
+    assert.ok(revisions > 0 && revisions <= 65, `${revisions} revisions`);
     assert.deepEqual((await app.harness.snapshot(FolderFavoritesDoc, context))?.users.someone, [
         "/folder/149",
     ]);
