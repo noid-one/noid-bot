@@ -78,7 +78,7 @@ export type BoardSchedule = {
     requestedBy?: string;
     createdAt: number;
     runs: number;
-    /** How many times it sent nothing: its last message still waited in the queue, or a spend limit (`schedules.ts`). */
+    /** How many times it sent nothing: its last message still waited in the queue, or a spend limit (schedules.ts). */
     skipped?: number;
     /** The next times it goes out, the first being `next`: up to `UPCOMING`, within `UPCOMING_MS`. */
     upcoming: number[];
@@ -515,7 +515,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
 
         for (const schedule of await app.schedules.list(id)) {
             const waits = app.schedules.waits(id);
-            const held = waits
+            const held: { why: string; skips?: true } | undefined = waits
                 ? { why: "the session tools are off" }
                 : app.schedules.held(id, schedule);
 

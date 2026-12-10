@@ -12,12 +12,14 @@ PROFILE="$HOME/.browser-profile"
 PORT="${NOID_BROWSER_PORT:-9222}"
 ADDRESS="${1:-}"
 export DISPLAY=:100
+# The system's programs, not ones put in ~/.local/bin (first on the computer's PATH, for bots' own tools).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # The browser is the computer's, not the program of whoever opened it: closing their programs leaves it running.
 unset NOID_DESKTOP_HOLDER
 
 running() {
-  /usr/bin/python3 -I -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/json/version', timeout=1)" 2>/dev/null
+  python3 -I -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/json/version', timeout=1)" 2>/dev/null
 }
 
 front() {
@@ -26,7 +28,7 @@ front() {
 
 if running; then
   if [ -n "$ADDRESS" ]; then
-    /usr/bin/python3 -I - "$PORT" "$ADDRESS" <<'PY'
+    python3 -I - "$PORT" "$ADDRESS" <<'PY'
 import sys, urllib.parse, urllib.request
 port, address = sys.argv[1:]
 request = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?" + urllib.parse.quote(address, safe=""), method="PUT")

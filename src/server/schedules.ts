@@ -1,15 +1,14 @@
 /**
- * Messages to Pi that go out later, or on repeat. Each schedule is a durable task that sleeps until its time, sends
- * its message, and for a repeat goes back to sleep until the next time. A restart while it sleeps continues the
- * sleep, and one that comes after the time sends at once. Each sending has its own request id, so a restart in the
- * middle of one never sends twice. A schedule goes out only while its person may still steer the session and no
- * spend limit is reached; otherwise it is cancelled, with a line in the chat saying why. A repeat that finds a spend
- * limit reached skips that time instead (the owner can raise the limit), and goes on at its next. A repeat whose last message
- * still waits in the session's queue sends no other: that time is skipped, counted on the schedule, and said in the
- * chat, so messages do not pile up behind a session that cannot answer. One in Noid's conversation
- * waits while Noid's session tools are off, and goes out once they are back. The schedules extension
- * (`extensions/schedules.ts`) installs the task and gives Pi a tool to schedule its own follow-ups; while it is off,
- * nothing goes out.
+ * Messages to Pi that go out later, or on repeat. Each schedule is a durable task that sleeps until its time, sends its
+ * message, and for a repeat goes back to sleep until the next time. A restart while it sleeps continues the sleep, and
+ * one that comes after the time sends at once. Each sending has its own request id, so a restart in the middle of one
+ * never sends twice. A schedule goes out only while its person may still steer the session and no spend limit is
+ * reached; otherwise it is cancelled, with a line in the chat saying why. A repeat that finds a spend limit reached
+ * skips that time instead (the owner can raise the limit), and goes on at its next. A repeat whose last message still
+ * waits in the session's queue sends no other: that time is skipped, counted on the schedule, and said in the chat, so
+ * messages do not pile up behind a session that cannot answer. One in Noid's conversation waits while Noid's session
+ * tools are off, and goes out once they are back. The schedules extension (`extensions/schedules.ts`) installs the task
+ * and gives Pi a tool to schedule its own follow-ups; while it is off, nothing goes out.
  */
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
@@ -238,7 +237,7 @@ export class Schedules {
         // Sent as the person who set it up, so it shows as theirs. Pi's own are sent as Pi's, but as the work of whom Pi
         // worked for when it set them up.
         const requestId = sendingRequest(schedule, String(schedule.runs));
-        const stopped = this.#stopped(conversationId, schedule);
+        const stopped = this.held(conversationId, schedule);
         // Its last message, not yet in the transcript: the session has not taken it, so another would only wait too.
         const waiting =
             stopped === undefined &&
@@ -252,7 +251,12 @@ export class Schedules {
             !(await this.#queued(runtime, requestId, context, true));
 
         if (waiting) {
-            return this.#skip(id, runtime, context);
+            return this.#skip(id, runtime, context, STILL_QUEUED);
+        }
+
+        // A spend limit the owner can raise skips this time of a repeat, unless it went out already (a run again).
+        if (stopped?.skips === true && !(await this.#queued(runtime, requestId, context, true))) {
+            return this.#skip(id, runtime, context, stopped.why);
         }
 
         // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same way.
@@ -277,13 +281,9 @@ export class Schedules {
             );
         }
 
-        let skipped: string | undefined;
-
         await runtime.commit(async (tx) => {
             const doc = await tx.doc(ScheduleDoc, conversationId);
             const item = doc.items[id];
-
-            skipped = undefined;
 
             if (item === undefined) {
                 return finished;
@@ -295,19 +295,6 @@ export class Schedules {
                 stopped !== undefined &&
                 (await tx.submissionByRequest(conversationId, requestId)) === undefined
             ) {
-                // A spend limit the owner can raise skips this time of a repeat; `runs` stays, as nothing went out.
-                if (stopped.skips === true) {
-                    skipTime(
-                        item,
-                        await tx.doc(ChatDoc, conversationId),
-                        stopped.why,
-                        runtime.now(),
-                    );
-                    skipped = stopped.why;
-
-                    return { status: "running", checkpoint: { phase: "wait" } };
-                }
-
                 delete doc.items[id];
                 addActivity(
                     await tx.doc(ChatDoc, conversationId),
@@ -329,8 +316,9 @@ export class Schedules {
                 return finished;
             }
 
-            // A time held for a quota sent nothing: `runs` counts what went out.
-            if (sends) {
+            // A time held for a quota sent nothing: `runs` counts what went out (a run again after a crash counts the
+            // message it finds sent).
+            if (held === undefined) {
                 item.runs += 1;
             }
 
@@ -338,10 +326,6 @@ export class Schedules {
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
-
-        if (skipped !== undefined) {
-            this.#logSkip(id, conversationId, skipped);
-        }
     }
 
     /** The provider of a session's model now, as a sending keeps it (`ScheduleRun.provider`). */
@@ -469,11 +453,11 @@ export class Schedules {
     }
 
     /**
-     * Skip this time of a repeat whose last message still waits in the queue: count it on the schedule, say so in the
-     * chat (one line, updated while the skips go on), and wait for the next time. `runs` stays, so the message that
-     * waits keeps its request id and the next check finds it.
+     * Skip this time of a repeat, for `reason`: its last message still waits in the queue, or a spend limit is reached.
+     * Count it on the schedule, say so in the chat (one line, updated while the skips go on), and wait for the next
+     * time. `runs` stays, so a message that waits keeps its request id and the next check finds it.
      */
-    async #skip(id: string, runtime: Runtime, context: Context): Promise<void> {
+    async #skip(id: string, runtime: Runtime, context: Context, reason: string): Promise<void> {
         const conversationId = runtime.conversationId;
 
         await runtime.commit(async (tx) => {
@@ -484,14 +468,10 @@ export class Schedules {
                 return finished;
             }
 
-            skipTime(item, await tx.doc(ChatDoc, conversationId), STILL_QUEUED, runtime.now());
+            skipTime(item, await tx.doc(ChatDoc, conversationId), reason, runtime.now());
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
-        this.#logSkip(id, conversationId, STILL_QUEUED);
-    }
-
-    #logSkip(id: string, conversationId: ConversationId, reason: string): void {
         this.#app.log?.(
             `Schedule ${id} in session ${String(conversationId)} skipped a time: ${reason}.`,
         );
@@ -516,7 +496,7 @@ export class Schedules {
      * spend limit is reached (`skips`: a repeat skips that time instead, as the owner can raise the limit). Undefined
      * when it may go out.
      */
-    #stopped(
+    held(
         conversationId: ConversationId,
         schedule: Schedule,
     ): { who: { id: string; name: string }; why: string; skips?: true } | undefined {
@@ -553,17 +533,6 @@ export class Schedules {
         const why = app.spend.heldBack(conversationId, person.id);
 
         return why === undefined ? undefined : { who, why, ...skips };
-    }
-
-    /**
-     * Why a schedule would not go out now, were it its time: a spend limit, or nobody left to steer. `skips`: a repeat
-     * held by a spend limit skips that time rather than being cancelled.
-     */
-    held(
-        conversationId: ConversationId,
-        schedule: Schedule,
-    ): { why: string; skips?: true } | undefined {
-        return this.#stopped(conversationId, schedule);
     }
 
     /** noid: whether a schedule of Noid's waits for the session tools to be back, rather than going out at its time. */
@@ -722,7 +691,7 @@ export class Schedules {
             );
         }
 
-        const stopped = this.#stopped(conversationId, schedule);
+        const stopped = this.held(conversationId, schedule);
 
         if (stopped !== undefined) {
             throw new HttpError(409, `It cannot go out: ${stopped.why}.`);

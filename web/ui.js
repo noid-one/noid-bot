@@ -715,8 +715,8 @@ const FILE_TYPES = new Set(
     ),
 );
 
-// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
-// top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one letter nor a Perl op
+// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the top
+// it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one letter nor a Perl op
 // (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
 const FOLDER = "(?!\\.{1,2}/)[\\w@.+-]+";
 const FOLDER_PATHS = [

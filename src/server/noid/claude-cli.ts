@@ -326,6 +326,11 @@ function takesStructure(schema: unknown): boolean {
     return (types.includes("array") || types.includes("object")) && !types.includes("string");
 }
 
+/** Whether a value is a JSON object (not an array). */
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** `text` read as JSON when it is a JSON array or object; undefined otherwise. */
 function structureIn(text: string): unknown {
     try {
@@ -353,15 +358,14 @@ export function normalizeArguments(
         return args;
     }
 
-    const keys = Object.keys(args);
     let result = args;
 
-    if (keys.length === 1 && keys[0] === "arguments" && !("arguments" in properties)) {
+    if (Object.keys(args).join() === "arguments" && !("arguments" in properties)) {
         const inner =
             typeof args.arguments === "string" ? structureIn(args.arguments) : args.arguments;
 
-        if (inner !== null && typeof inner === "object" && !Array.isArray(inner)) {
-            result = inner as Record<string, unknown>;
+        if (isRecord(inner)) {
+            result = inner;
         }
     }
 
@@ -416,21 +420,16 @@ export function answerOf(
                       typeof call.arguments === "string"
                           ? (structureIn(call.arguments) ?? call.arguments)
                           : call.arguments;
-                  const isObject =
-                      args !== null && typeof args === "object" && !Array.isArray(args);
                   const made = fauxToolCall(
                       call.name,
-                      (isObject
-                          ? normalizeArguments(
-                                args as Record<string, unknown>,
-                                tools.get(call.name),
-                            )
+                      (isRecord(args)
+                          ? normalizeArguments(args, tools.get(call.name))
                           : {}) as never,
                   );
 
                   // Arguments that are no object: the call fails as the tool's arguments would, and the model hears why.
                   return [
-                      isObject
+                      isRecord(args)
                           ? made
                           : {
                                 ...made,

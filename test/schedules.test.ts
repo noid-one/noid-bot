@@ -299,6 +299,7 @@ test("a repeat whose run hit a quota that resets hours away waits it out (rakazo
     await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
     await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
     const first = (await items(id))[0]!.next;
+
     // Twenty minutes on, the repeat holds: no run that would fail the same way.
     await restartLater(21);
     await until(async () => (await items(id))[0]!.next > first, "the held tick");
