@@ -78,12 +78,14 @@ export type BoardSchedule = {
     requestedBy?: string;
     createdAt: number;
     runs: number;
-    /** How many times it sent nothing because its last message still waited in the queue (`schedules.ts`). */
+    /** How many times it sent nothing: its last message still waited in the queue, or a spend limit (`schedules.ts`). */
     skipped?: number;
     /** The next times it goes out, the first being `next`: up to `UPCOMING`, within `UPCOMING_MS`. */
     upcoming: number[];
     /** Why it would not go out now (a spend limit, or nobody left to steer), when it would not. */
     held?: string;
+    /** A repeat held by a spend limit: at its time it skips that time, rather than being cancelled. */
+    skips?: true;
     /** noid: it is Noid's, and waits for the session tools to be back rather than going out at its time. */
     waits?: true;
     /** noid: it goes to a bot, whose own reminders are its, not Pi's. */
@@ -540,6 +542,9 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
                     schedule.zone,
                 ),
                 ...(held === undefined ? {} : { held }),
+                ...(held !== undefined && !waits && app.schedules.heldSkips(id, schedule)
+                    ? { skips: true as const }
+                    : {}),
                 ...(waits ? { waits: true as const } : {}),
                 ...(meta.bot === undefined ? {} : { bot: true as const }),
             });

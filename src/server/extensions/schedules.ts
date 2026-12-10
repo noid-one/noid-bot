@@ -10,7 +10,7 @@ import { obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
 import type { PocketHost } from "../host.ts";
 import { snippet } from "../projection.ts";
-import { SCHEDULED_PREFIX, SCHEDULES_EXTENSION } from "../schedules.ts";
+import { SCHEDULED_PREFIX, SCHEDULES_EXTENSION, STILL_QUEUED } from "../schedules.ts";
 import { describeMoment, describeRepeat, WHEN_HELP } from "../when.ts";
 
 const GUIDE = `Messages that start with "${SCHEDULED_PREFIX.trim()}" were set up earlier, by a person or by you with the schedule tool, and arrive at their time. Nobody may be watching when one arrives: do the work, then end with a short summary that stands on its own. Each one is a single scheduled run: do its work now, and do not schedule it again.`;
@@ -46,7 +46,7 @@ export default function createSchedules(host: PocketHost) {
         execute: async (args, api) => {
             const reply = (text: string) => ({ output: [{ type: "text" as const, text }] });
             const line = (item: Schedule) =>
-                `${item.id}: ${item.every === undefined ? describeMoment(item.next, item.zone) : `${describeRepeat(item.every)}, next ${describeMoment(item.next, item.zone)}`}${(item.skipped ?? 0) > 0 ? `, skipped ${String(item.skipped)}× (last ${describeMoment(item.skippedAt ?? item.next, item.zone)}): its last message still waits in the queue` : ""} · ${item.text}`;
+                `${item.id}: ${item.every === undefined ? describeMoment(item.next, item.zone) : `${describeRepeat(item.every)}, next ${describeMoment(item.next, item.zone)}`}${(item.skipped ?? 0) > 0 ? `, skipped ${String(item.skipped)}× (last ${describeMoment(item.skippedAt ?? item.next, item.zone)}): ${item.skipReason ?? STILL_QUEUED}` : ""} · ${item.text}`;
 
             if (args.action === "list") {
                 const items = await host.schedules.list(api.conversationId);

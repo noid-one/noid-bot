@@ -20,6 +20,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { runningBoard } from "../src/server/running.ts";
 import {
     describeMoment,
     describeRepeat,
@@ -481,6 +482,17 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
         "one line, counted, that says why",
     );
     assert.equal((await item())?.runs, 0, "nothing went out");
+    assert.equal(
+        (await item())?.skipReason,
+        "this session reached its $1.00 spend limit",
+        "the sheet and Pi's list say why, not the queue",
+    );
+    const held = (await runningBoard(app, owner(app))).schedules.find(
+        (each) => each.id === repeat.id,
+    );
+
+    assert.equal(held?.held, "this session reached its $1.00 spend limit");
+    assert.equal(held?.skips, true, "Running now says it skips, not that it is cancelled");
 
     // Raising the limit is enough: the next time goes out.
     await app.spend.setSessionBudget(owner(app), id, 10);

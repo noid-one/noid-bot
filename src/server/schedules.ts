@@ -97,7 +97,7 @@ const finished = { status: "terminal", outcome: { status: "completed", result: n
 const SCHEDULER = { id: "pi", name: "Schedules" };
 
 /** Why a repeat skips a time when its last message still waits in the session's queue. */
-const STILL_QUEUED = "its last message still waits in the queue";
+export const STILL_QUEUED = "its last message still waits in the queue";
 
 /**
  * Say in the chat that a schedule skipped a time, and why. Times are 10 minutes apart at least, so a session that
@@ -282,6 +282,7 @@ export class Schedules {
 
                     item.skipped = (item.skipped ?? 0) + 1;
                     item.skippedAt = now;
+                    item.skipReason = stopped.why;
                     item.next = nextRepeat(item.every, now, item.zone);
                     sayWhatWasSkipped(
                         await tx.doc(ChatDoc, conversationId),
@@ -465,6 +466,7 @@ export class Schedules {
 
             item.skipped = (item.skipped ?? 0) + 1;
             item.skippedAt = now;
+            item.skipReason = STILL_QUEUED;
             // A one-time message has no next time; it never has a message of its own waiting either.
             item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
             sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, STILL_QUEUED, now);
@@ -530,6 +532,14 @@ export class Schedules {
         const why = app.spend.heldBack(conversationId, person.id);
 
         return why === undefined ? undefined : { who, why, transient: true };
+    }
+
+    /** Whether a schedule held now would skip its time rather than be cancelled: a repeat held by a spend limit. */
+    heldSkips(conversationId: ConversationId, schedule: Schedule): boolean {
+        return (
+            schedule.every !== undefined &&
+            this.#stopped(conversationId, schedule)?.transient === true
+        );
     }
 
     /** Why a schedule would not go out now, were it its time: a spend limit, or nobody left to steer. */
