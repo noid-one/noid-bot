@@ -328,10 +328,6 @@ function takesStructure(schema: unknown): boolean {
 
 /** `text` read as JSON when it is a JSON array or object; undefined otherwise. */
 function structureIn(text: string): unknown {
-    if (!/^\s*[[{]/.test(text)) {
-        return undefined;
-    }
-
     try {
         const value: unknown = JSON.parse(text);
 
@@ -415,20 +411,16 @@ export function answerOf(
                       return [];
                   }
 
-                  let args = call.arguments;
-
                   // A model may give its arguments as JSON text.
-                  if (typeof args === "string") {
-                      try {
-                          args = JSON.parse(args);
-                      } catch {
-                          // Left as it is: refused below, where the model sees why.
-                      }
-                  }
-
+                  const args =
+                      typeof call.arguments === "string"
+                          ? (structureIn(call.arguments) ?? call.arguments)
+                          : call.arguments;
+                  const isObject =
+                      args !== null && typeof args === "object" && !Array.isArray(args);
                   const made = fauxToolCall(
                       call.name,
-                      (args !== null && typeof args === "object" && !Array.isArray(args)
+                      (isObject
                           ? normalizeArguments(
                                 args as Record<string, unknown>,
                                 tools.get(call.name),
@@ -438,7 +430,7 @@ export function answerOf(
 
                   // Arguments that are no object: the call fails as the tool's arguments would, and the model hears why.
                   return [
-                      args !== null && typeof args === "object" && !Array.isArray(args)
+                      isObject
                           ? made
                           : {
                                 ...made,

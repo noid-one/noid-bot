@@ -133,6 +133,21 @@ function sayWhatWasSkipped(
     addActivity(chat, SCHEDULER, `${what}: ${why}`, now);
 }
 
+/** Count a skipped time on a schedule, and say it in the chat: a repeat goes on to its next time. */
+function skipTime(
+    item: Schedule,
+    chat: { messages: ChatMessage[] },
+    reason: string,
+    now: number,
+): void {
+    item.skipped = (item.skipped ?? 0) + 1;
+    item.skippedAt = now;
+    item.skipReason = reason;
+    // A one-time message has no next time; it never has a message of its own waiting either.
+    item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
+    sayWhatWasSkipped(chat, item.text, reason, now);
+}
+
 export type ScheduleRequest = {
     /** When it goes out (`in 30m`, `every weekday 8:00`, …), followed by the message unless `text` is given. */
     when: string;
@@ -281,18 +296,12 @@ export class Schedules {
                 (await tx.submissionByRequest(conversationId, requestId)) === undefined
             ) {
                 // A spend limit the owner can raise skips this time of a repeat; `runs` stays, as nothing went out.
-                if (stopped.transient && item.every !== undefined) {
-                    const now = runtime.now();
-
-                    item.skipped = (item.skipped ?? 0) + 1;
-                    item.skippedAt = now;
-                    item.skipReason = stopped.why;
-                    item.next = nextRepeat(item.every, now, item.zone);
-                    sayWhatWasSkipped(
+                if (stopped.skips === true) {
+                    skipTime(
+                        item,
                         await tx.doc(ChatDoc, conversationId),
-                        item.text,
                         stopped.why,
-                        now,
+                        runtime.now(),
                     );
                     skipped = stopped.why;
 
@@ -327,9 +336,7 @@ export class Schedules {
         }, context);
 
         if (skipped !== undefined) {
-            this.#app.log?.(
-                `Schedule ${id} in session ${String(conversationId)} skipped a time: ${skipped}.`,
-            );
+            this.#logSkip(id, conversationId, skipped);
         }
     }
 
@@ -473,19 +480,16 @@ export class Schedules {
                 return finished;
             }
 
-            const now = runtime.now();
-
-            item.skipped = (item.skipped ?? 0) + 1;
-            item.skippedAt = now;
-            item.skipReason = STILL_QUEUED;
-            // A one-time message has no next time; it never has a message of its own waiting either.
-            item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
-            sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, STILL_QUEUED, now);
+            skipTime(item, await tx.doc(ChatDoc, conversationId), STILL_QUEUED, runtime.now());
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
+        this.#logSkip(id, conversationId, STILL_QUEUED);
+    }
+
+    #logSkip(id: string, conversationId: ConversationId, reason: string): void {
         this.#app.log?.(
-            `Schedule ${id} in session ${String(conversationId)} skipped a time: ${STILL_QUEUED}.`,
+            `Schedule ${id} in session ${String(conversationId)} skipped a time: ${reason}.`,
         );
     }
 
@@ -505,20 +509,22 @@ export class Schedules {
 
     /**
      * Why a schedule may not go out anymore, and who set it up: the person it is for can no longer steer here, or a
-     * spend limit is reached (`transient`: the owner can raise it). Undefined when it may go out.
+     * spend limit is reached (`skips`: a repeat skips that time instead, as the owner can raise the limit). Undefined
+     * when it may go out.
      */
     #stopped(
         conversationId: ConversationId,
         schedule: Schedule,
-    ): { who: { id: string; name: string }; why: string; transient?: true } | undefined {
+    ): { who: { id: string; name: string }; why: string; skips?: true } | undefined {
         const app = this.#app;
         const pi = { id: "pi", name: "Pi" };
         const userId = schedule.by ?? schedule.requestedBy;
+        const skips = schedule.every === undefined ? {} : { skips: true as const };
 
         if (userId === undefined) {
             const why = app.spend.heldBack(conversationId);
 
-            return why === undefined ? undefined : { who: pi, why, transient: true };
+            return why === undefined ? undefined : { who: pi, why, ...skips };
         }
 
         const person = app.config.userById(userId);
@@ -542,20 +548,18 @@ export class Schedules {
 
         const why = app.spend.heldBack(conversationId, person.id);
 
-        return why === undefined ? undefined : { who, why, transient: true };
+        return why === undefined ? undefined : { who, why, ...skips };
     }
 
-    /** Whether a schedule held now would skip its time rather than be cancelled: a repeat held by a spend limit. */
-    heldSkips(conversationId: ConversationId, schedule: Schedule): boolean {
-        return (
-            schedule.every !== undefined &&
-            this.#stopped(conversationId, schedule)?.transient === true
-        );
-    }
-
-    /** Why a schedule would not go out now, were it its time: a spend limit, or nobody left to steer. */
-    held(conversationId: ConversationId, schedule: Schedule): string | undefined {
-        return this.#stopped(conversationId, schedule)?.why;
+    /**
+     * Why a schedule would not go out now, were it its time: a spend limit, or nobody left to steer. `skips`: a repeat
+     * held by a spend limit skips that time rather than being cancelled.
+     */
+    held(
+        conversationId: ConversationId,
+        schedule: Schedule,
+    ): { why: string; skips?: true } | undefined {
+        return this.#stopped(conversationId, schedule);
     }
 
     /** noid: whether a schedule of Noid's waits for the session tools to be back, rather than going out at its time. */

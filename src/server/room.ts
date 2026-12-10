@@ -67,6 +67,7 @@ import {
 } from "./projection.ts";
 import { describeRepeat } from "./when.ts";
 import { fingerprint } from "../../web/text-hash.js";
+import { STILL_QUEUED } from "./schedules.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -732,7 +733,9 @@ export class Room {
                     ...(every === undefined ? {} : { repeat: describeRepeat(every) }),
                     ...(by === undefined ? {} : { by }),
                     runs,
-                    ...(skipped === undefined ? {} : { skipped, skippedAt, skipReason }),
+                    ...(skipped === undefined
+                        ? {}
+                        : { skipped, skippedAt, skipReason: skipReason ?? STILL_QUEUED }),
                 })),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({

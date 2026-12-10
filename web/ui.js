@@ -715,6 +715,16 @@ const FILE_TYPES = new Set(
     ),
 );
 
+// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
+// top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one letter nor a Perl op
+// (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
+const FOLDER = "(?!\\.{1,2}/)[\\w@.+-]+";
+const FOLDER_PATHS = [
+    new RegExp(`^(?:~|\\.{1,2})/${FOLDER}(?:/${FOLDER})*/$`),
+    new RegExp(`^/${FOLDER}(?:/${FOLDER})+/$`),
+    new RegExp(`^(?!(?:\\w|tr|q[qrwx])/)${FOLDER}(?:/${FOLDER})+/$`),
+];
+
 /**
  * Whether inline code names a file: `src/app.ts`, `./run.sh`, `~/notes.md`, `app.ts:42`, `package.json`. A path with
  * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `/tmp/out/`, or
@@ -733,16 +743,7 @@ function looksLikePath(text) {
         return true;
     }
 
-    // A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
-    // top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one letter nor a Perl op
-    // (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
-    const folder = "(?!\\.{1,2}/)[\\w@.+-]+";
-
-    if (
-        new RegExp(`^(?:~|\\.{1,2})/${folder}(?:/${folder})*/$`).test(text) ||
-        new RegExp(`^/${folder}(?:/${folder})+/$`).test(text) ||
-        new RegExp(`^(?!(?:\\w|tr|q[qrwx])/)${folder}(?:/${folder})+/$`).test(text)
-    ) {
+    if (FOLDER_PATHS.some((pattern) => pattern.test(text))) {
         return true;
     }
 

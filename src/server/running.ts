@@ -515,7 +515,9 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
 
         for (const schedule of await app.schedules.list(id)) {
             const waits = app.schedules.waits(id);
-            const held = waits ? "the session tools are off" : app.schedules.held(id, schedule);
+            const held = waits
+                ? { why: "the session tools are off" }
+                : app.schedules.held(id, schedule);
 
             schedules.push({
                 id: schedule.id,
@@ -541,10 +543,8 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
                     schedule.every,
                     schedule.zone,
                 ),
-                ...(held === undefined ? {} : { held }),
-                ...(held !== undefined && !waits && app.schedules.heldSkips(id, schedule)
-                    ? { skips: true as const }
-                    : {}),
+                ...(held === undefined ? {} : { held: held.why }),
+                ...(held?.skips === true ? { skips: true as const } : {}),
                 ...(waits ? { waits: true as const } : {}),
                 ...(meta.bot === undefined ? {} : { bot: true as const }),
             });
