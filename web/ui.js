@@ -715,12 +715,12 @@ const FILE_TYPES = new Set(
     ),
 );
 
-// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the top
-// it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one letter nor a Perl op
-// (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
+// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`,
+// `../../a/`); at the top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one
+// letter nor a Perl op (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
 const FOLDER = "(?!\\.{1,2}/)[\\w@.+-]+";
 const FOLDER_PATHS = [
-    new RegExp(`^(?:~|\\.{1,2})/${FOLDER}(?:/${FOLDER})*/$`),
+    new RegExp(`^(?:~/|(?:\\.{1,2}/)+)${FOLDER}(?:/${FOLDER})*/$`),
     new RegExp(`^/${FOLDER}(?:/${FOLDER})+/$`),
     new RegExp(`^(?!(?:\\w|tr|q[qrwx])/)${FOLDER}(?:/${FOLDER})+/$`),
 ];

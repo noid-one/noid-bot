@@ -273,7 +273,7 @@ test(
         await say(
             app,
             id,
-            "See `reports/2026/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `tr/a-z/A-Z/`, `/error/`, and `src/app.ts`.",
+            "See `reports/2026/`, `../../reports/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `tr/a-z/A-Z/`, `/error/`, and `src/app.ts`.",
         );
         await fresh();
         await goTo(id);
@@ -293,6 +293,7 @@ test(
 
         assert.deepEqual(marked, {
             "reports/2026/": "reports/2026/",
+            "../../reports/": "../../reports/",
             "/tmp/out/": "/tmp/out/",
             "ee/": null,
             "npm run build/": null,
