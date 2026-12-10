@@ -270,9 +270,9 @@ test("local Markdown file links use the viewer", real, async () => {
 test("a chat line counted again in place reaches an open tab, in its new place", real, async () => {
     const id = await newSession(app);
     const scheduler = { id: "pi", name: "Schedules" };
-    const chat = async (change: (messages: { text: string; at: number }[]) => void) =>
+    const chat = async (change: (doc: Parameters<typeof addActivity>[0]) => void) =>
         app.harness.commit(async (tx) => {
-            change((await tx.doc(ChatDoc, id)).messages);
+            change(await tx.doc(ChatDoc, id));
         }, context);
     const shown = () =>
         inPage<string[]>(`
@@ -283,15 +283,13 @@ test("a chat line counted again in place reaches an open tab, in its new place",
     await fresh();
     await goTo(id);
     await reach({ path: `/s/${id}` }, "the session");
-    await app.harness.commit(async (tx) => {
-        const messages = await tx.doc(ChatDoc, id);
-
-        addActivity(messages, scheduler, "skipped “alpha”: a limit.", 1);
-        addActivity(messages, scheduler, "skipped “beta”: a limit.", 2);
-    }, context);
+    await chat((doc) => {
+        addActivity(doc, scheduler, "skipped “alpha”: a limit.", 1);
+        addActivity(doc, scheduler, "skipped “beta”: a limit.", 2);
+    });
     await until(async () => (await shown()).length === 2, "both lines to show");
     // As a skip counts one again: its text changes, and it moves to the end.
-    await chat((messages) => {
+    await chat(({ messages }) => {
         const [line] = messages.splice(-2, 1);
 
         line!.text = "skipped “alpha” 2 times: a limit.";
@@ -303,6 +301,33 @@ test("a chat line counted again in place reaches an open tab, in its new place",
             (await shown()).join() === "skipped “beta”: a limit.,skipped “alpha” 2 times: a limit.",
         "the counted line, last",
     );
+
+    // A new message from someone else still pops up, once; the lines said again do not.
+    const notices = () =>
+        inPage<string[]>(`
+        const { store } = await import("/store.js");
+        return JSON.stringify(store.state.notices.map((notice) => notice.message));
+    `);
+    const before = (await notices()).length;
+    const gus = app.config.addUser("Gus", "guest").user;
+
+    try {
+        await app.collab.postChat(id, gus, { text: "hello there", requestId: "gus-1" });
+        await until(
+            async () => (await notices()).some((notice) => notice.includes("hello there")),
+            "Gus's message to pop up",
+        );
+        await chat(({ messages }) => {
+            messages.find((message) => message.text.startsWith("skipped “beta”"))!.at = 4;
+        });
+        await until(
+            async () => (await shown()).at(-1) === "skipped “beta”: a limit.",
+            "beta, last",
+        );
+        assert.equal((await notices()).length, before + 1, "one notice: Gus's message");
+    } finally {
+        app.config.removeUser(gus.id);
+    }
 });
 
 test(
