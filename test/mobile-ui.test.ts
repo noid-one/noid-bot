@@ -273,7 +273,7 @@ test(
         await say(
             app,
             id,
-            "See `reports/2026/`, `/tmp/out/`, `ee/`, `npm run build/`, and `src/app.ts`.",
+            "See `reports/2026/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `/error/`, and `src/app.ts`.",
         );
         await fresh();
         await goTo(id);
@@ -296,6 +296,8 @@ test(
             "/tmp/out/": "/tmp/out/",
             "ee/": null,
             "npm run build/": null,
+            "s/foo/bar/": null,
+            "/error/": null,
             "src/app.ts": "src/app.ts",
         });
         await page.evaluate(

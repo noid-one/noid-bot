@@ -725,16 +725,24 @@ function looksLikePath(text) {
         return false;
     }
 
-    // Anchored at home, the top, or here: `~/.bashrc`, `/etc/hosts`, `./run`, `/home/noid/bots/`.
+    // Anchored at home, the top, or here: `~/.bashrc`, `/etc/hosts`, `./run`.
     if (
-        /^(?:~|\.{1,2}|)\/[\w@.+-]+(?:\/[\w@.+-]+)*(?:\/|(?::\d+(?:-\d+)?)?)$/.test(text) &&
+        /^(?:~|\.{1,2}|)\/[\w@.+-]+(?:\/[\w@.+-]+)*(?::\d+(?:-\d+)?)?$/.test(text) &&
         text !== "/"
     ) {
         return true;
     }
 
-    // A folder by its ending `/`, with a folder before it: `reports/2026/`.
-    if (/^[\w@.+-]+(?:\/[\w@.+-]+)+\/$/.test(text)) {
+    // A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
+    // top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first longer than a letter
+    // (`reports/2026/`, not `ee/` or the sed command `s/foo/bar/`).
+    const folder = "(?!\\.{1,2}/)[\\w@.+-]+";
+
+    if (
+        new RegExp(`^(?:~|\\.{1,2})/${folder}(?:/${folder})*/$`).test(text) ||
+        new RegExp(`^/${folder}(?:/${folder})+/$`).test(text) ||
+        new RegExp(`^(?!\\w/)${folder}(?:/${folder})+/$`).test(text)
+    ) {
         return true;
     }
 
