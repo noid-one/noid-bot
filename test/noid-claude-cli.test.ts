@@ -136,6 +136,57 @@ test("the conversation goes to claude -p marked by turn, with its sections and t
     );
 });
 
+test("arguments Claude encodes as JSON text inside the object are read by the tool's schema (live ask and bash failures)", () => {
+    const tools = new Map([
+        [
+            "ask",
+            {
+                type: "object",
+                properties: { questions: { type: "array", items: { type: "object" } } },
+            },
+        ],
+        ["bash", { type: "object", properties: { command: { type: "string" } } }],
+        [
+            "write",
+            {
+                type: "object",
+                properties: { path: { type: "string" }, content: { type: "string" } },
+            },
+        ],
+        ["wraps", { type: "object", properties: { arguments: { type: "string" } } }],
+    ]);
+    const answer = answerOf(
+        {
+            structured_output: {
+                text: "",
+                tool_calls: [
+                    // Sonnet, 8 of its 11 ask calls: the array as JSON text.
+                    { name: "ask", arguments: { questions: '[{"question":"Opus?"}]' } },
+                    // Sonnet, 3 bash calls: the real arguments wrapped, as text, in "arguments".
+                    { name: "bash", arguments: { arguments: '{"command":"ls -la"}' } },
+                    // A string the schema wants stays a string, JSON or not.
+                    { name: "write", arguments: { path: "a.json", content: '{"a":1}' } },
+                    { name: "wraps", arguments: { arguments: '{"x":1}' } },
+                    // Text that is no JSON is left for the validator to refuse, so the model hears why.
+                    { name: "ask", arguments: { questions: "[not json" } },
+                ],
+            },
+        },
+        tools,
+    );
+
+    assert.deepEqual(
+        answer.content.map((block) => (block.type === "toolCall" ? block.arguments : undefined)),
+        [
+            { questions: [{ question: "Opus?" }] },
+            { command: "ls -la" },
+            { path: "a.json", content: '{"a":1}' },
+            { arguments: '{"x":1}' },
+            { questions: "[not json" },
+        ],
+    );
+});
+
 test("its answer becomes text and tool calls; bad arguments and errors are said plainly", () => {
     const calls = answerOf({
         structured_output: {
