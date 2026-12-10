@@ -727,8 +727,8 @@ const FOLDER_PATHS = [
 
 /**
  * Whether inline code names a file: `src/app.ts`, `./run.sh`, `~/notes.md`, `app.ts:42`, `package.json`. A path with
- * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `/tmp/out/`, or
- * `reports/2026/` with a folder before it (a lone `ee/` stays code). The viewer lists a folder's entries.
+ * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `~/.config/`,
+ * `../out/`, `/tmp/out/`, or `reports/2026/` (a lone `ee/` stays code). The viewer lists a folder's entries.
  */
 function looksLikePath(text) {
     if (text.length > 300) {

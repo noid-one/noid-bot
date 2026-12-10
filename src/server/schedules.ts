@@ -226,11 +226,11 @@ export class Schedules {
         const requestId = sendingRequest(schedule, String(schedule.runs));
         // Run again after a crash, this phase may find this time's message sent already: it went out, so it counts as
         // sent, whatever would stop, skip or hold it now.
-        const sent = await this.#queued(runtime, requestId, context, true);
+        const alreadySent = await this.#queued(runtime, requestId, context, true);
         let stopped: ReturnType<Schedules["stopped"]>;
-        let held: number | undefined;
+        let quotaResetsAt: number | undefined;
 
-        if (!sent) {
+        if (!alreadySent) {
             stopped = this.stopped(conversationId, schedule);
 
             // A spend limit the owner can raise skips this time of a repeat.
@@ -253,7 +253,7 @@ export class Schedules {
 
             // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same
             // way.
-            held =
+            quotaResetsAt =
                 stopped === undefined && schedule.every !== undefined
                     ? await this.#quotaHeld(
                           runtime.conversationId,
@@ -264,16 +264,16 @@ export class Schedules {
                     : undefined;
         }
 
-        if (held !== undefined) {
+        if (quotaResetsAt !== undefined) {
             this.#app.log?.(
-                `schedule ${id} held: its model's quota resets at ${new Date(held).toISOString()}`,
+                `schedule ${id} held: its model's quota resets at ${new Date(quotaResetsAt).toISOString()}`,
             );
         }
 
-        const sends = stopped === undefined && held === undefined;
-        const provider = sends ? await this.#providerOf(conversationId) : undefined;
+        const goesOut = stopped === undefined && quotaResetsAt === undefined;
+        const provider = goesOut ? await this.#providerOf(conversationId) : undefined;
 
-        if (sends && !sent) {
+        if (goesOut && !alreadySent) {
             await conversation.submit(
                 { type: "input", content: schedule.content, whenBusy: "followUp", requestId },
                 context,
@@ -300,7 +300,7 @@ export class Schedules {
                 return finished;
             }
 
-            if (sends) {
+            if (goesOut) {
                 remember(item, { at: runtime.now(), requestId, ...provider });
             }
 
@@ -311,7 +311,7 @@ export class Schedules {
             }
 
             // A time held for a quota sent nothing: `runs` counts what went out.
-            if (held === undefined) {
+            if (quotaResetsAt === undefined) {
                 item.runs += 1;
             }
 

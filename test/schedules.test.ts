@@ -184,14 +184,14 @@ async function userTexts(id: ConversationId): Promise<string[]> {
 async function sentBeforeACrash(
     id: ConversationId,
     schedule: Schedule,
-    key: string,
+    run: number,
 ): Promise<void> {
     await (await app.harness.conversation(id, context))!.submit(
         {
             type: "input",
             content: schedule.content,
             whenBusy: "followUp",
-            requestId: sendingRequest(schedule, key),
+            requestId: sendingRequest(schedule, String(run)),
         },
         context,
     );
@@ -352,7 +352,7 @@ test("a time held for a quota still counts a message a crashed run of it sent", 
 
     // A run of the next time sent its message, then the server stopped before it wrote that down: the run again
     // finds the quota out, and must count the message, so the time after the reset does not reuse its request id.
-    await sentBeforeACrash(id, schedule, "1");
+    await sentBeforeACrash(id, schedule, 1);
     await until(async () => (await sent()) === 2 && !app.isBusy(id), "the crashed run's message");
     await restartLater(21);
     await until(async () => (await items(id))[0]!.next > schedule.next, "the held tick");
@@ -566,7 +566,7 @@ test("a time its crashed run sent counts as sent, though a spend limit is reache
 
     // A run of the first time sent its message, which crossed the limit, then the server stopped before it wrote that
     // down: the run again finds the limit reached, and must count the message as sent, not skip the time.
-    await sentBeforeACrash(id, schedule, "0");
+    await sentBeforeACrash(id, schedule, 0);
     await overSpendLimit(id);
     await restartLater(21);
     await until(async () => (await items(id))[0]!.next > schedule.next, "the replayed tick");

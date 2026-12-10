@@ -386,7 +386,7 @@ export function answerOf(
         result?: unknown;
         structured_output?: { text?: unknown; tool_calls?: unknown };
     },
-    tools: ReadonlyMap<string, ParameterSchema | undefined> = new Map(),
+    tools: ReadonlyMap<string, ParameterSchema> = new Map(),
 ): {
     content: FauxContentBlock[];
     stopReason: AssistantMessage["stopReason"];
