@@ -329,7 +329,11 @@ export class Schedules {
                 return finished;
             }
 
-            item.runs += 1;
+            // A time held for a quota sent nothing: `runs` counts what went out.
+            if (sends) {
+                item.runs += 1;
+            }
+
             item.next = nextRepeat(item.every, runtime.now(), item.zone);
 
             return { status: "running", checkpoint: { phase: "wait" } };

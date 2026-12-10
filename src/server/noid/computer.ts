@@ -516,6 +516,7 @@ export class Computer {
     async connectBrowser(): Promise<ChildProcess> {
         await this.start();
 
+        // The system's Python by its path, isolated (-I): ~/.local/bin comes first on PATH, where Pi may put another.
         return spawn(
             this.#binary,
             [
@@ -523,7 +524,7 @@ export class Computer {
                 "exec",
                 "-i",
                 this.container,
-                "python3",
+                "/usr/bin/python3",
                 "-I",
                 "/opt/noid/cdp-bridge.py",
             ],
@@ -648,7 +649,7 @@ export class Computer {
             const out = await this.#docker([
                 "exec",
                 this.container,
-                "python3",
+                "/usr/bin/python3",
                 "-I",
                 "-c",
                 WORK_SCRIPT,
