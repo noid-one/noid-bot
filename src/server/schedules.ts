@@ -225,32 +225,42 @@ export class Schedules {
         // Run again after a crash, this phase may find this time's message sent already: it went out, so it counts as
         // sent, whatever would stop, skip or hold it now.
         const sent = await this.#queued(runtime, requestId, context, true);
-        const stopped = sent ? undefined : this.stopped(conversationId, schedule);
+        let stopped: ReturnType<Schedules["stopped"]>;
+        let held: number | undefined;
 
-        // Its last message, not yet in the transcript: the session has not taken it, so another would only wait too.
-        if (
-            !sent &&
-            stopped === undefined &&
-            schedule.runs > 0 &&
-            (await this.#queued(
-                runtime,
-                sendingRequest(schedule, String(schedule.runs - 1)),
-                context,
-            ))
-        ) {
-            return this.#skip(id, runtime, context, STILL_QUEUED);
+        if (!sent) {
+            stopped = this.stopped(conversationId, schedule);
+
+            // A spend limit the owner can raise skips this time of a repeat.
+            if (stopped?.skips === true) {
+                return this.#skip(id, runtime, context, stopped.why);
+            }
+
+            // Its last message, not yet in the transcript: the session has not taken it, so another would only wait.
+            if (
+                stopped === undefined &&
+                schedule.runs > 0 &&
+                (await this.#queued(
+                    runtime,
+                    sendingRequest(schedule, String(schedule.runs - 1)),
+                    context,
+                ))
+            ) {
+                return this.#skip(id, runtime, context, STILL_QUEUED);
+            }
+
+            // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same
+            // way.
+            held =
+                stopped === undefined && schedule.every !== undefined
+                    ? await this.#quotaHeld(
+                          runtime.conversationId,
+                          runtime.now(),
+                          schedule,
+                          context,
+                      )
+                    : undefined;
         }
-
-        // A spend limit the owner can raise skips this time of a repeat.
-        if (stopped?.skips === true) {
-            return this.#skip(id, runtime, context, stopped.why);
-        }
-
-        // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same way.
-        const held =
-            !sent && stopped === undefined && schedule.every !== undefined
-                ? await this.#quotaHeld(runtime.conversationId, runtime.now(), schedule, context)
-                : undefined;
 
         if (held !== undefined) {
             this.#app.log?.(
@@ -454,7 +464,7 @@ export class Schedules {
             item.skipped = (item.skipped ?? 0) + 1;
             item.skippedAt = now;
             item.skipReason = reason;
-            // A one-time message has no next time; it never has a message of its own waiting either.
+            // Only repeats skip (a spend limit cancels a one-time message, which never waits on one of its own).
             item.next = item.every === undefined ? now : nextRepeat(item.every, now, item.zone);
             sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, reason, now);
 
@@ -480,7 +490,7 @@ export class Schedules {
     }
 
     /**
-     * Why a schedule may not go out anymore, and who set it up: the person it is for can no longer steer here, or a
+     * Why a schedule may not go out now, and who set it up: the person it is for can no longer steer here, or a
      * spend limit is reached (`skips`: a repeat skips that time instead, as the owner can raise the limit). Undefined
      * when it may go out.
      */

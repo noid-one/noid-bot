@@ -19,7 +19,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { AuthorsDoc, ChatDoc, type Schedule, ScheduleDoc } from "../src/server/docs.ts";
 import { runningBoard } from "../src/server/running.ts";
 import { sendingRequest } from "../src/server/schedules.ts";
 import {
@@ -180,6 +180,30 @@ async function userTexts(id: ConversationId): Promise<string[]> {
         .map((entry) => JSON.stringify(entry.model));
 }
 
+/** What a run of a schedule's time that crashed after its send leaves: the message, sent, and nothing written down. */
+async function sentBeforeACrash(
+    id: ConversationId,
+    schedule: Schedule,
+    key: string,
+): Promise<void> {
+    await (await app.harness.conversation(id, context))!.submit(
+        {
+            type: "input",
+            content: schedule.content,
+            whenBusy: "followUp",
+            requestId: sendingRequest(schedule, key),
+        },
+        context,
+    );
+}
+
+/** Put a session over its spend limit: $2 spent of $1. */
+async function overSpendLimit(id: ConversationId): Promise<void> {
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+}
+
 const items = async (id: ConversationId) =>
     Object.values((await app.harness.snapshot(ScheduleDoc, id, context))?.items ?? {});
 
@@ -328,15 +352,7 @@ test("a time held for a quota still counts a message a crashed run of it sent", 
 
     // A run of the next time sent its message, then the server stopped before it wrote that down: the run again
     // finds the quota out, and must count the message, so the time after the reset does not reuse its request id.
-    await (await app.harness.conversation(id, context))!.submit(
-        {
-            type: "input",
-            content: schedule.content,
-            whenBusy: "followUp",
-            requestId: sendingRequest(schedule, "1"),
-        },
-        context,
-    );
+    await sentBeforeACrash(id, schedule, "1");
     await until(async () => (await sent()) === 2 && !app.isBusy(id), "the crashed run's message");
     await restartLater(21);
     await until(async () => (await items(id))[0]!.next > schedule.next, "the held tick");
@@ -475,9 +491,7 @@ test("a schedule is cancelled once its person may not steer anymore or a limit i
     await app.commands.schedule(id, gus, { when: "in 10m from Gus", zone: "UTC" });
     await app.commands.schedule(id, owner(app), { when: "in 10m from the owner", zone: "UTC" });
     app.config.updateUser(gus.id, { role: "viewer" });
-    await app.spend.setSessionBudget(owner(app), id, 1);
-    await recordCost(app, id, 2);
-    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await overSpendLimit(id);
     await assert.rejects(app.commands.schedule(id, owner(app), { when: "in 10m one more" }), {
         status: 409,
         message: /spend limit/,
@@ -499,9 +513,7 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
         zone: "UTC",
     });
 
-    await app.spend.setSessionBudget(owner(app), id, 1);
-    await recordCost(app, id, 2);
-    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await overSpendLimit(id);
 
     const item = async () =>
         (await app.harness.snapshot(ScheduleDoc, id, context))?.items[repeat.id];
@@ -554,18 +566,8 @@ test("a time its crashed run sent counts as sent, though a spend limit is reache
 
     // A run of the first time sent its message, which crossed the limit, then the server stopped before it wrote that
     // down: the run again finds the limit reached, and must count the message as sent, not skip the time.
-    await (await app.harness.conversation(id, context))!.submit(
-        {
-            type: "input",
-            content: schedule.content,
-            whenBusy: "followUp",
-            requestId: sendingRequest(schedule, "0"),
-        },
-        context,
-    );
-    await app.spend.setSessionBudget(owner(app), id, 1);
-    await recordCost(app, id, 2);
-    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await sentBeforeACrash(id, schedule, "0");
+    await overSpendLimit(id);
     await restartLater(21);
     await until(async () => (await items(id))[0]!.next > schedule.next, "the replayed tick");
     const item = (await items(id))[0]!;
