@@ -717,18 +717,24 @@ const FILE_TYPES = new Set(
 
 /**
  * Whether inline code names a file: `src/app.ts`, `./run.sh`, `~/notes.md`, `app.ts:42`, `package.json`. A path with
- * folders needs an extension of some kind; a bare name needs a common one.
+ * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `/tmp/out/`, or
+ * `reports/2026/` with a folder before it (a lone `ee/` stays code). The viewer lists a folder's entries.
  */
 function looksLikePath(text) {
     if (text.length > 300) {
         return false;
     }
 
-    // Anchored at home, the top, or here: `~/.bashrc`, `/etc/hosts`, `./run`.
+    // Anchored at home, the top, or here: `~/.bashrc`, `/etc/hosts`, `./run`, `/home/noid/bots/`.
     if (
-        /^(?:~|\.{1,2}|)\/[\w@.+-]+(?:\/[\w@.+-]+)*(?::\d+(?:-\d+)?)?$/.test(text) &&
+        /^(?:~|\.{1,2}|)\/[\w@.+-]+(?:\/[\w@.+-]+)*(?:\/|(?::\d+(?:-\d+)?)?)$/.test(text) &&
         text !== "/"
     ) {
+        return true;
+    }
+
+    // A folder by its ending `/`, with a folder before it: `reports/2026/`.
+    if (/^[\w@.+-]+(?:\/[\w@.+-]+)+\/$/.test(text)) {
         return true;
     }
 
