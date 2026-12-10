@@ -13,7 +13,7 @@ PORT="${NOID_BROWSER_PORT:-9222}"
 ADDRESS="${1:-}"
 export DISPLAY=:100
 # The computer's PATH without ~/.local/bin (first on it, for bots' own tools): the system's programs, then Homebrew's.
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin
+export PATH="$NOID_SYSTEM_PATH"
 
 # The browser is the computer's, not the program of whoever opened it: closing their programs leaves it running.
 unset NOID_DESKTOP_HOLDER

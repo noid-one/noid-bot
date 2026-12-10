@@ -348,7 +348,7 @@ function structureIn(text: string): unknown {
  * text, in an "arguments" key; pi-ai then refuses the call (live: 8 of Sonnet's 11 ask calls, 3 bash calls). Only
  * what the schema says takes an array or object is read; a string it takes stays as it came, JSON or not.
  */
-export function normalizeArguments(
+function normalizeArguments(
     args: Record<string, unknown>,
     schema: ParameterSchema | undefined,
 ): Record<string, unknown> {
@@ -369,20 +369,14 @@ export function normalizeArguments(
         }
     }
 
-    let changed: Record<string, unknown> | undefined;
-
-    for (const [key, value] of Object.entries(result)) {
-        if (typeof value === "string" && takesStructure(properties[key])) {
-            const parsed = structureIn(value);
-
-            if (parsed !== undefined) {
-                changed ??= { ...result };
-                changed[key] = parsed;
-            }
-        }
-    }
-
-    return changed ?? result;
+    return Object.fromEntries(
+        Object.entries(result).map(([key, value]) => [
+            key,
+            typeof value === "string" && takesStructure(properties[key])
+                ? (structureIn(value) ?? value)
+                : value,
+        ]),
+    );
 }
 
 /** Claude Code's final result, as an answer: text and calls, or an error. `tools`: each tool's parameters, by name. */
