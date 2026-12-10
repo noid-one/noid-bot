@@ -21,6 +21,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
 import { runningBoard } from "../src/server/running.ts";
+import { sendingRequest } from "../src/server/schedules.ts";
 import {
     describeMoment,
     describeRepeat,
@@ -308,6 +309,42 @@ test("a repeat whose run hit a quota that resets hours away waits it out (rakazo
     // Past the reset, it goes out again.
     await restartLater(180);
     await until(async () => (await sent()) === 2, "the run after the reset");
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
+test("a time held for a quota still counts a message a crashed run of it sent", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const sent = async () =>
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] quota ping")).length;
+
+    await restartLater(21);
+    await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
+    await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
+    const schedule = (await items(id))[0]!;
+
+    // A run of the next time sent its message, then the server stopped before it wrote that down: the run again
+    // finds the quota out, and must count the message, so the time after the reset does not reuse its request id.
+    await (await app.harness.conversation(id, context))!.submit(
+        {
+            type: "input",
+            content: schedule.content,
+            whenBusy: "followUp",
+            requestId: sendingRequest(schedule, "1"),
+        },
+        context,
+    );
+    await until(async () => (await sent()) === 2 && !app.isBusy(id), "the crashed run's message");
+    await restartLater(21);
+    await until(async () => (await items(id))[0]!.next > schedule.next, "the held tick");
+    assert.equal((await items(id))[0]?.runs, 2, "the message that went out counts");
+    assert.equal(await sent(), 2, "not sent twice");
+    // Past the reset, a new message goes out.
+    await restartLater(180);
+    await until(async () => (await sent()) === 3, "the run after the reset");
     await app.commands.cancelSchedule(id, owner(app), repeat.id);
 });
 

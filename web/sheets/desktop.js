@@ -88,7 +88,7 @@ const PROGRAMS = [
     {
         label: "Browser",
         icon: "globe",
-        command: "noid-browser",
+        command: "/usr/local/bin/noid-browser",
     },
 ];
 

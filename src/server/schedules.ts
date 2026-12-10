@@ -54,7 +54,7 @@ export type RunOutcome = ScheduleRun & {
 };
 
 /** A schedule's sendings go out as the person who set it up; Pi's as Pi's, but as the work of whom Pi worked for. */
-function sendingRequest(schedule: Schedule, key: string): string {
+export function sendingRequest(schedule: Schedule, key: string): string {
     const sending = `schedule-${String(schedule.taskId)}-${key}`;
 
     return schedule.by !== undefined
@@ -260,8 +260,11 @@ export class Schedules {
         }
 
         // A repeat whose last run hit a quota that resets hours away waits it out: a run now would fail the same way.
+        // Unless this time went out already (a run again after a crash): then it is sent, and counts.
         const held =
-            stopped === undefined && schedule.every !== undefined
+            stopped === undefined &&
+            schedule.every !== undefined &&
+            !(await this.#queued(runtime, requestId, context, true))
                 ? await this.#quotaHeld(runtime.conversationId, runtime.now(), schedule, context)
                 : undefined;
 
@@ -316,8 +319,7 @@ export class Schedules {
                 return finished;
             }
 
-            // A time held for a quota sent nothing: `runs` counts what went out (a run again after a crash counts the
-            // message it finds sent).
+            // A time held for a quota sent nothing: `runs` counts what went out.
             if (held === undefined) {
                 item.runs += 1;
             }
