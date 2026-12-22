@@ -99,25 +99,27 @@ function themeQuery() {
     })}`;
 }
 
-/** An artifact's bar and page. Without a `version` it shows the newest, and follows it. */
-export function ArtifactView({ id, version, covering = false, onClose }) {
+/**
+ * An artifact's bar and page. Without a `version` it shows the newest, and follows it; `onPick` hears of another chosen in
+ * the bar.
+ */
+export function ArtifactView({ id, version, covering = false, onPick, onClose }) {
     const { view, conversationId } = store.state;
     const artifact = view.artifacts.find((each) => each.id === id);
-    const [picked, setPicked] = useState(version);
     const [nonce, setNonce] = useState(0);
     const [listed, setListed] = useState(false);
     const latest = artifact?.versions.at(-1);
-    const shown = picked ?? latest?.version;
+    const shown = version ?? latest?.version;
     const errors = shown === latest?.version ? (latest?.errors ?? []) : [];
     const address = `/a/${conversationId}/${encodeURIComponent(id)}/${shown ?? "latest"}${artifact?.type === "markdown" ? themeQuery() : ""}`;
-    const pick = (next) => setPicked(next === latest.version ? undefined : next);
+    const pick = (next) => onPick(next === latest.version ? undefined : next);
 
     return html`<header class="viewer-head">
             <div class="viewer-title">
                 <strong>${artifact?.title ?? id}</strong>
                 <span class="muted small">
                     ${artifact?.type ?? ""} · version ${shown}
-                    ${latest && shown !== latest.version ? html` · <button class="link" onClick=${() => setPicked(undefined)}>latest is v${latest.version}</button>` : ""}
+                    ${latest && shown !== latest.version ? html` · <button class="link" onClick=${() => onPick(undefined)}>latest is v${latest.version}</button>` : ""}
                     ${errors.length > 0 ? html` · <button class="link warn" aria-expanded=${listed} onClick=${() => setListed(!listed)}>${errors.length === 1 ? "1 error" : `${errors.length} errors`}</button>` : ""}
                 </span>
             </div>
@@ -156,7 +158,9 @@ export function ArtifactView({ id, version, covering = false, onClose }) {
                 ${errors.map((error) => html`<pre>${error}</pre>`)}
             </div>`
         }
-        <${ArtifactFrame}
+        ${
+            artifact !== undefined &&
+            html`<${ArtifactFrame}
             key=${`${address}#${nonce}`}
             conversationId=${conversationId}
             artifact=${artifact}
@@ -164,12 +168,14 @@ export function ArtifactView({ id, version, covering = false, onClose }) {
             address=${address}
             title=${artifact?.title ?? id}
             covering=${covering}
-        />`;
+        />`
+        }`;
 }
 
 /** The artifact beside the chat, a window as the others there. */
 export function ArtifactPanel() {
-    const { id, version } = store.state.artifactOpen;
+    const open = store.state.artifactOpen;
+    const { id, version } = open;
 
     return html`<section
         class="artifact-panel window"
@@ -191,9 +197,10 @@ export function ArtifactPanel() {
             }}
         />
         <${ArtifactView}
-            key=${`${id}@${version ?? ""}`}
+            key=${id}
             id=${id}
             version=${version}
+            onPick=${(next) => setOpen({ ...open, version: next })}
             onClose=${() => setOpen(null)}
         />
     </section>`;

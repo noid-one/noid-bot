@@ -116,7 +116,26 @@ export const RUN_FRAME = `<!doctype html><html><head><meta charset="utf-8"><meta
  * after a leading doctype, as one before it would put the page in quirks mode. The stored HTML is unchanged.
  */
 export function withBridge(page: string, bridge: string): string {
-    const at = /^(?:\s|<!--[\s\S]*?-->)*<!doctype\s+html\b[^>]*>/i.exec(page)?.[0].length ?? 0;
+    const blank = /\s*/y;
+    let start = 0;
+
+    // Past what may stand before a doctype, comment by comment: one pattern for them all takes forever on many.
+    for (;;) {
+        blank.lastIndex = start;
+        start += blank.exec(page)![0].length;
+        const end = page.startsWith("<!--", start) ? page.indexOf("-->", start + 4) : -1;
+
+        if (end === -1) {
+            break;
+        }
+
+        start = end + 3;
+    }
+
+    const doctype = /<!doctype\s+html\b[^>]*>/iy;
+
+    doctype.lastIndex = start;
+    const at = doctype.test(page) ? doctype.lastIndex : 0;
 
     return `${page.slice(0, at)}<script>${bridge}</script>${page.slice(at)}`;
 }

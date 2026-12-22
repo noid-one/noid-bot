@@ -897,6 +897,13 @@ export function snippet(text: string, max = 280): string {
     return flat.length > max ? `${cutWhole(flat, max - 1)}…` : flat;
 }
 
+/** Who a message is from, for a bot that reads it: what a page sent is not its person's own words. */
+export function sayer(entry: Extract<ClientEntry, { kind: "user" }>, unnamed: string): string {
+    const who = entry.from ?? unnamed;
+
+    return entry.page === undefined ? who : `an artifact's page ${who} used`;
+}
+
 /** The visible text of a projected entry, as plain text: what a person or Pi wrote. */
 export function entryText(entry: ClientEntry): string {
     if (entry.kind === "user" && entry.page !== undefined) {

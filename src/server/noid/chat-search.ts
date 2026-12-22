@@ -11,7 +11,7 @@ import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { PocketApp } from "../app.ts";
 import { cutWhole } from "../cut.ts";
 import { defang } from "../fence.ts";
-import { entryText } from "../projection.ts";
+import { entryText, sayer } from "../projection.ts";
 import { GroupsDoc } from "./groups.ts";
 
 export const CHAT_SEARCH_EXTENSION = "noid-chat-search";
@@ -103,7 +103,7 @@ export class ChatSearch {
             if (text !== "" && matches(text, words)) {
                 found.push({
                     where: "your chat",
-                    who: entry.kind === "assistant" ? "you" : (entry.from ?? "the owner"),
+                    who: entry.kind === "assistant" ? "you" : sayer(entry, "the owner"),
                     ...(entry.at === undefined ? {} : { at: entry.at }),
                     text: around(text, words),
                 });

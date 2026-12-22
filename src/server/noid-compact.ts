@@ -88,16 +88,17 @@ const OWN_TOOLS = new Set([
 
 /**
  * What came from outside, as Noid gets it: between `<session-output>` (`session-tools.ts`), `<webhook-payload …>`
- * (`hooks.ts`), `<github-event …>` (`repo-watches.ts`), `<bot-message>` (`botmail.ts`), or `<group-thread>`
- * (`groups.ts`) tags. `defang` keeps any closing tag out of what is inside,
+ * (`hooks.ts`), `<github-event …>` (`repo-watches.ts`), `<bot-message>` (`botmail.ts`), `<group-thread>`
+ * (`groups.ts`), or `<artifact-send …>` (`entry-format.ts`: a page's script words it) tags. `defang` keeps any closing tag out of what is inside,
  * so the first one after an opening tag ends it; one never closed runs to the end.
  */
 const OUTSIDE =
-    /<(session-output|webhook-payload|github-event|bot-message|group-thread)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/g;
+    /<(session-output|webhook-payload|github-event|bot-message|group-thread|artifact-send)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/g;
 const LEFT_OUT: Record<string, string> = {
     "session-output": "[left out: what a session said]",
     "bot-message": "[left out: what another bot wrote]",
     "group-thread": "[left out: what was said in a group thread]",
+    "artifact-send": "[left out: what an artifact's page sent]",
     "webhook-payload": "[left out: what was posted to the webhook]",
     "github-event": "[left out: what happened on GitHub]",
 };

@@ -16,6 +16,8 @@ export type StateOp = ["s", string[], JsonValue] | ["d", string[]];
 
 /** The most a state holds, as JSON: under what a request may carry. */
 export const STATE_MAX = 500_000;
+/** How deep a state nests: SQLite refuses JSON 1000 deep, and a refused write stops the whole session. */
+const STATE_DEPTH = 100;
 /** The most one `pi.send` carries, and how deep it may nest (as in Roam). */
 const SEND_MAX = 64 * 1024;
 const SEND_DEPTH = 32;
@@ -119,6 +121,15 @@ export function htmlArtifact(
     return meta;
 }
 
+/** Whether a value nests deeper than `most` lists and objects. */
+function nestsPast(value: unknown, most: number): boolean {
+    if (typeof value !== "object" || value === null) {
+        return false;
+    }
+
+    return most === 0 || Object.values(value).some((inner) => nestsPast(inner, most - 1));
+}
+
 /** Change an artifact's state, all of `ops` or none. Returns its new revision, which every open page hears of. */
 export async function changeState(
     tx: Pick<Tx, "doc">,
@@ -128,10 +139,22 @@ export async function changeState(
 ): Promise<number> {
     const meta = htmlArtifact((await tx.doc(ArtifactsDoc, id)).items, artifact);
     const doc = await tx.doc(ArtifactStateDoc, id, artifact, {});
+    const tooDeep = () =>
+        new HttpError(400, `An artifact's state nests at most ${STATE_DEPTH} deep`);
+
+    if (ops.some((op) => nestsPast(op[2], STATE_DEPTH))) {
+        throw tooDeep();
+    }
+
     // Tried on a copy first: a change that fails half way, or grows too large, leaves the state as it was.
     const tried = { value: JSON.parse(JSON.stringify(doc.value)) as JsonObject };
 
     applyOps(tried, JSON.parse(JSON.stringify(ops)) as StateOp[]);
+
+    // The whole of it too: small changes by path nest it deeper one at a time.
+    if (nestsPast(tried.value, STATE_DEPTH)) {
+        throw tooDeep();
+    }
 
     if (Buffer.byteLength(JSON.stringify(tried.value)) > STATE_MAX) {
         throw new HttpError(413, `An artifact's state is limited to ${STATE_MAX} bytes`);
@@ -174,17 +197,6 @@ export async function keepErrors(
     }
 }
 
-/** How deep a value nests: 0 for a scalar. Stops counting past `most`. */
-function depthOf(value: unknown, most: number): number {
-    if (typeof value !== "object" || value === null) {
-        return 0;
-    }
-
-    return most === 0
-        ? 1
-        : 1 + Math.max(0, ...Object.values(value).map((inner) => depthOf(inner, most - 1)));
-}
-
 /** What a page sent, as compact JSON: refused when it is no JSON, too long, or nests too deeply. */
 export function sentJson(json: unknown): string {
     if (typeof json !== "string" || json.length > SEND_MAX) {
@@ -199,7 +211,7 @@ export function sentJson(json: unknown): string {
         throw new HttpError(400, "A page sends JSON");
     }
 
-    if (depthOf(value, SEND_DEPTH) > SEND_DEPTH) {
+    if (nestsPast(value, SEND_DEPTH)) {
         throw new HttpError(400, `What a page sends nests at most ${SEND_DEPTH} deep`);
     }
 

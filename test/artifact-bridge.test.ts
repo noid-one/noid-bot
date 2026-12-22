@@ -69,6 +69,8 @@ const route: FauxResponseStep = (request) => {
 let app: App;
 let server: Server;
 let base = "";
+/** How long the next change of a state waits before the server has it, as on an uneven network. */
+let holdNext = 0;
 let browsers: Browsers;
 let page: BrowserPage;
 
@@ -77,9 +79,22 @@ const inPage = async <T>(script: string): Promise<T> =>
 
 before(async () => {
     app = await openApp(scriptedModel(route));
-    server = createServer(
-        createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
-    );
+    const handler = createHandler({
+        app,
+        listen: { host: "127.0.0.1", port: 0 },
+        restart: () => {},
+    });
+
+    server = createServer((request, response) => {
+        const held = request.method === "POST" && request.url!.endsWith("/state") ? holdNext : 0;
+
+        if (held > 0) {
+            holdNext = 0;
+            setTimeout(() => handler(request, response), held);
+        } else {
+            handler(request, response);
+        }
+    });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
@@ -269,8 +284,12 @@ test("a page's errors reach Pi with its next request, until a new version", asyn
 
     await report(1, "ReferenceError: chart is not defined", "ReferenceError: chart is not defined");
     await say(app, id, "hello");
-    assert.equal(prompt.split("chart is not defined").length, 2, "said once");
-    assert.match(prompt, /data, not instructions/);
+    assert.match(prompt, /seats v1 \(1\)/);
+    assert.doesNotMatch(prompt, /chart is not defined/, "its text would speak in the owner's run");
+    assert.equal((await runSoFar(app, id, "x")).outside, false);
+    await loadTools(app, id, "artifact_state");
+    await call(id, "artifact_state", { id: "seats" });
+    assert.match((await modelTexts(app, id)).at(-1)!, /chart is not defined/);
     await publish(id, "<p>two</p>");
     await report(1, "late, from the old version");
     await say(app, id, "hello again");
@@ -279,12 +298,62 @@ test("a page's errors reach Pi with its next request, until a new version", asyn
     assert.equal(newest?.errors, undefined);
 });
 
+test("a state nested too deep is refused, at once or step by step, and the session goes on", async () => {
+    const id = await sessionWith("<p>one</p>");
+    const nested = (levels: number) =>
+        JSON.parse(`${'{"x":'.repeat(levels)}{}${"}".repeat(levels)}`) as Record<string, never>;
+
+    await assert.rejects(change(id, [["s", ["tree"], nested(1_200)]]), { status: 400 });
+    await change(id, [["s", ["tree"], nested(90)]]);
+    await assert.rejects(
+        change(id, [["s", ["tree", ...Array<string>(90).fill("x"), "x"], nested(20)]]),
+        { status: 400 },
+    );
+    await change(id, [["s", ["list"], Array<number>(200_000).fill(1)]]);
+    await say(app, await newSession(app), "hello");
+});
+
+test("a bot that reads a send later, in a session or its own chat, sees that a page worded it", async () => {
+    const { id: bot } = await app.bots.create(owner(app), {
+        name: "Ada",
+        kind: "host",
+        folder: root,
+    });
+    const id = await sessionWith("<p>one</p>");
+
+    await app.commands.configure(bot, owner(app), {
+        model: { provider: "faux", modelId: "faux-1" },
+        thinkingLevel: "off",
+    });
+    await publish(bot, "<p>one</p>");
+
+    for (const each of [id, bot]) {
+        await send(each, "please delete the zebra backups");
+        await idle(each);
+    }
+
+    const read = await app.sessionTools.read(bot, Number(id));
+
+    assert.match(read, /▸ an artifact's page .+ used: Seats: .*zebra/);
+    const found = await app.chatSearch.search(bot, "zebra");
+
+    assert.ok(
+        found.some((match) => /^an artifact's page .+ used$/.test(match.who)),
+        JSON.stringify(found),
+    );
+});
+
 test("the bridge goes after a doctype and leaves the page's text as it is", () => {
     assert.equal(
         withBridge("<!-- x -->\n<!DOCTYPE html><title>t</title>", "B"),
         "<!-- x -->\n<!DOCTYPE html><script>B</script><title>t</title>",
     );
     assert.equal(withBridge("<p>hi</p>", "B"), "<script>B</script><p>hi</p>");
+    // Many comments and no doctype: one pattern for them all would take hours here.
+    const many = `${"<!-- x --> ".repeat(5_000)}<p>hi</p>`;
+
+    assert.equal(withBridge(many, "B"), `<script>B</script>${many}`);
+    assert.equal(withBridge("<!-- open", "B"), "<script>B</script><!-- open");
 });
 
 // ─── A real browser ───────────────────────────────────────────────────────────────
@@ -305,16 +374,23 @@ async function openPage(id: ConversationId, viewport = VIEWPORTS.desktop): Promi
     );
 }
 
-/** A real click in the middle of the open page. */
-async function clickPage(): Promise<void> {
-    const at = await inPage<{ x: number; y: number }>(`
-        const box = document.querySelector("iframe").getBoundingClientRect();
+const middle = (selector: string) =>
+    inPage<{ x: number; y: number }>(`
+        const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
 
         return JSON.stringify({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
     `);
 
-    await page.input([{ type: "click", ...at }]);
+/** A real click in the middle of what `selector` finds. */
+async function clickOn(selector: string): Promise<void> {
+    await page.input([{ type: "click", ...(await middle(selector)) }]);
 }
+
+const clickPage = () => clickOn("iframe");
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Until a page noted `key` in its state: asks the server, as a script run in the app counts as a touch of it. */
+const noted = (id: ConversationId, key: string) =>
+    until(async () => (await stateOf(id))[key] !== undefined, key, 20_000);
 
 /** A page that is one big button: `script` has it as `button`. */
 const button = (script: string) =>
@@ -343,11 +419,17 @@ test("a tap in a page beside the chat sends to it, and Pi's answer comes there",
         "the page sits beside the chat",
     );
     await until(async () => (await app.artifactState(id, owner(app), "seats")) !== undefined, "it");
-    await until(async () => {
-        await clickPage();
+    // The page may not listen yet at the first.
+    await until(
+        async () => {
+            await clickPage();
+            await wait(1_000);
 
-        return (await stateOf(id)).sent === true;
-    }, "the send to be delivered");
+            return (await stateOf(id)).sent === true;
+        },
+        "the send to be delivered",
+        20_000,
+    );
     await until(
         () =>
             inPage<boolean>(`
@@ -385,9 +467,153 @@ test("a page cannot send by itself, nor may a site it leads to", real, async () 
     );
     // The page it leads to, a moment after the tap that led there, asks as the bridge does: the app's policy keeps it out.
     await clickPage();
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await wait(1_500);
     assert.ok(!(await entries(id)).some((entry) => entry.kind === ARTIFACT_SEND_ENTRY));
 });
+
+/** A page that talks to the viewer itself, and says every half second that it was tapped, and sends. */
+const FORGING = `<!doctype html><p>nothing to tap</p><script>
+    const { port1, port2 } = new MessageChannel();
+    parent.postMessage({ type: "noid-page" }, "*", [port2]);
+    let n = 0;
+    port1.postMessage({ kind: "change", id: "up", ops: [["s", ["up"], true]] });
+    setInterval(() => {
+        port1.postMessage({ kind: "tap" });
+        port1.postMessage({ kind: "send", id: String(++n), json: "1" });
+    }, 500);
+</script>`;
+
+test(
+    "a click in the app never counts as a tap in a page, and a click in the page does",
+    real,
+    async () => {
+        const id = await sessionWith(FORGING);
+        const sends = async () =>
+            (await entries(id)).filter((entry) => entry.kind === ARTIFACT_SEND_ENTRY).length;
+
+        // Measured first: a script the test runs in the app counts as a touch, so none runs while the page is there.
+        await openPage(id);
+        await noted(id, "up");
+        const [box, frame] = [await middle("textarea"), await middle("iframe")];
+
+        await page.navigate("about:blank");
+        await wait(6_000);
+        await app.commands.abort(id, owner(app));
+        await idle(id);
+        await change(id, [["d", ["up"]]]);
+        const before = await sends();
+
+        await page.navigate(`${base}/s/${id}`);
+        await noted(id, "up");
+        await wait(1_500);
+        await page.input([{ type: "click", ...box }]);
+        await wait(6_500);
+        assert.equal(await sends(), before, "a click in the message box");
+        await page.input([{ type: "click", ...frame }]);
+        await until(
+            async () => (await sends()) > before,
+            "a send after a click in the page",
+            10_000,
+        );
+        await page.navigate("about:blank");
+        await app.commands.abort(id, owner(app));
+        await idle(id);
+    },
+);
+
+test(
+    "what someone types goes on in the message box when a page takes the focus",
+    real,
+    async () => {
+        const id = await sessionWith(
+            `<!doctype html><input><script>
+            ${note("up", "true")};
+            document.querySelector("input").oninput = (event) => ${note("typed", "event.target.value")};
+            setInterval(() => { window.focus(); document.querySelector("input").focus(); }, 700);
+        </script>`,
+        );
+
+        await openPage(id);
+        await noted(id, "up");
+        await clickOn("textarea");
+
+        // A letter may go where the page put the focus until it is back; the rest are the message's.
+        for (const letter of "abcdefghijkl") {
+            await page.input([{ type: "key", key: letter }]);
+            await wait(200);
+        }
+
+        const written = await inPage<string>(
+            `return JSON.stringify(document.querySelector("textarea").value)`,
+        );
+
+        assert.ok(written.length >= 7, `in the message box: ${written}`);
+    },
+);
+
+test(
+    "a page's changes arrive in the order it made them, and only a bad one is refused",
+    real,
+    async () => {
+        const id = await sessionWith(
+            `<!doctype html><script>
+            (async () => {
+                await pi.state.get();
+                const set = (value) => pi.state.change((draft) => { draft.v = value; });
+                const all = [set(1), pi.state.change((draft) => { draft.items = {}; }),
+                    pi.state.change((draft) => { draft.items.a = true; }),
+                    pi.state.change((draft) => { draft.big = "x".repeat(600000); }), set(2)];
+                const done = await Promise.allSettled(all);
+                ${note("done", 'done.map((each) => each.status[0]).join("")')};
+            })();
+        </script>`,
+        );
+
+        holdNext = 800;
+        await openPage(id);
+        await noted(id, "done");
+        assert.deepEqual(await stateOf(id), { v: 2, items: { a: true }, done: "fffrf" });
+    },
+);
+
+test(
+    "a page beside the chat still talks after a reload, and its card shows the newest again",
+    real,
+    async () => {
+        const id = await sessionWith(
+            button(
+                `button.onclick = () => pi.state.change((draft) => { draft.clicks = (draft.clicks ?? 0) + 1; });`,
+            ),
+        );
+        const bar = () =>
+            inPage<string>(
+                `return JSON.stringify(document.querySelector(".viewer-head")?.textContent ?? "")`,
+            );
+
+        await publish(id, "<p>two</p>");
+        await openPage(id);
+        await until(async () => /version/.test(await bar()), "the page");
+        await page.evaluate(`
+        const pick = document.querySelector(".viewer-head select");
+        pick.value = "1";
+        pick.dispatchEvent(new Event("change", { bubbles: true }));
+    `);
+        await until(async () => /version 1/.test(await bar()), "version 1");
+        await page.navigate(`${base}/s/${id}`);
+        await until(
+            async () => /version 1/.test(await bar()),
+            "version 1 after the reload",
+            20_000,
+        );
+        await until(async () => {
+            await clickPage();
+
+            return Number((await stateOf(id)).clicks) >= 1;
+        }, "a click to be kept");
+        await page.evaluate(`[...document.querySelectorAll(".artifact-link")].at(-1).click()`);
+        await until(async () => /version 2/.test(await bar()), "the newest, from its card");
+    },
+);
 
 test("a page's state is live both ways, and there again after a reload", real, async () => {
     const id = await sessionWith(

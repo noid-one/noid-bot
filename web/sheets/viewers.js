@@ -1,5 +1,5 @@
 // Artifacts and images, each in a viewer of its own.
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { ArtifactView, openArtifact } from "../artifact-panel.js";
 import { closeSheet, store } from "../store.js";
 import { formatBytes, html, Icon, Sheet, timeAgo } from "../ui.js";
@@ -44,8 +44,10 @@ export function ArtifactsSheet() {
 
 /** An artifact over the whole screen: where there is no room for it beside the chat (`artifact-panel.js`). */
 export function ArtifactViewer({ id, version }) {
+    const [picked, setPicked] = useState(version);
+
     return html`<div class="viewer">
-        <${ArtifactView} id=${id} version=${version} covering=${true} onClose=${closeSheet} />
+        <${ArtifactView} id=${id} version=${picked} covering=${true} onPick=${setPicked} onClose=${closeSheet} />
     </div>`;
 }
 
