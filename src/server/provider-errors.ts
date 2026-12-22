@@ -3,9 +3,11 @@
  * (`modelFailure`, for subagents), and when a quota it ran into comes back (`quotaReset`, for schedules: rakazo
  * 800edb462). One place for their words, so they agree.
  */
+import { knownZone, nextClockTime } from "./when.ts";
 
 /** Words of a quota or rate limit: a provider's trouble, and what a reset is read from. */
-const QUOTA = /\b429\b|quota|rate.?limit|usage limit|too many requests|limit (?:will )?reset/;
+const QUOTA =
+    /\b429\b|quota|rate.?limit|usage limit|hit your .{0,30}limit|too many requests|limit (?:will )?reset/;
 
 /**
  * What a provider says when the model or its account is the problem (a sign-in, a model that is gone or refused, a
@@ -29,9 +31,22 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 const UNITS: Record<string, number> = { s: 1000, m: 60_000, h: HOUR, d: DAY };
 
+/** The next time a clock Claude Code names comes round ("resets 2:30pm (Europe/London)"). With a date, it is days away. */
+function clockReset(message: string, at: number): number | undefined {
+    const clock = /\bresets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)\s]+)\)/i.exec(message);
+
+    if (clock === null || Number(clock[1]) > 12 || !knownZone(clock[4]!)) {
+        return undefined;
+    }
+
+    const hour = (Number(clock[1]) % 12) + (clock[3]!.toLowerCase() === "pm" ? 12 : 0);
+
+    return nextClockTime(at, `${String(hour)}:${clock[2] ?? "00"}`, undefined, clock[4]!);
+}
+
 /**
  * When the quota resets (the server's clock), for an error `message` written at `at`: an epoch it names
- * (`X-RateLimit-Reset`, `resets_at`), or a wait (`Retry-After`, `resets_in_seconds`, "try again in 3 hours"). Undefined
+ * (`X-RateLimit-Reset`, `resets_at`), or a wait (`Retry-After`, `resets_in_seconds`, "try again in 3 hours"), or a clock time. Undefined
  * for a message that names none, or one within the hour, or one past a day (a wait that long is not one to keep).
  */
 export function quotaReset(message: string, at: number): number | undefined {
@@ -57,6 +72,8 @@ export function quotaReset(message: string, at: number): number | undefined {
         reset = at + Number(seconds[1]) * 1000;
     } else if (words !== null) {
         reset = at + Number(words[1]) * UNITS[words[2]![0]!]!;
+    } else {
+        reset = clockReset(message, at);
     }
 
     if (reset === undefined || reset - at <= HOUR || reset - at > DAY) {

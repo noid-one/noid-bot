@@ -291,8 +291,11 @@ export function errorWords(text: string): string {
         return "Claude Code is not signed in on this machine: run claude there, and /login.";
     }
 
-    if (/usage limit|rate limit/i.test(text)) {
-        return "Claude Code's usage limit is reached; it resets later.";
+    if (/usage limit|rate limit|hit your .*limit/i.test(text)) {
+        // "You've hit your weekly limit · resets 2pm (Europe/London)": when, kept for a schedule to wait (`quotaReset`).
+        const when = /\bresets\s+([^\n·]{1,60})/i.exec(text)?.[1]?.trim();
+
+        return `Claude Code's usage limit is reached; it resets ${when ?? "later"}.`;
     }
 
     return `Claude Code could not answer: ${text
