@@ -6,8 +6,13 @@ import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { EntryRecord, LiveState, UsageState } from "@earendil-works/pi-durable";
 import {
     ARTIFACT_SEND_ENTRY,
+    type ArtifactComment,
     type ArtifactSendData,
     artifactSendLine,
+    COMMENTS_ENTRY,
+    type CommentsData,
+    commentsLine,
+    commentWords,
     COMMAND_ENTRY,
     type CommandData,
     FILE_BLOCK,
@@ -50,6 +55,8 @@ export type ClientEntry =
           at?: number;
           /** Sent by an artifact's page as `by` used it: `text` is the value, as JSON. */
           page?: { id: string; title: string; version: number; by: string };
+          /** Comments on a Markdown artifact: `text` is only what `by` wrote, not what they quote. */
+          comments?: { id: string; title: string; by: string; list: ArtifactComment[] };
       }
     | {
           id: number;
@@ -504,6 +511,25 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
             };
         }
 
+        case COMMENTS_ENTRY: {
+            const sent = entry.data as CommentsData;
+
+            return {
+                id,
+                kind: "user",
+                text: commentWords(sent),
+                images: 0,
+                from: sent.name,
+                comments: {
+                    id: sent.artifact,
+                    title: sent.title,
+                    by: sent.by,
+                    list: sent.comments,
+                },
+                ...madeAt(message),
+            };
+        }
+
         case "pi.assistant": {
             const blocks = projectBlocks(message?.content, full);
             const stopReason =
@@ -904,14 +930,21 @@ export function sayer(entry: Extract<ClientEntry, { kind: "user" }>, unnamed: st
     return entry.page === undefined ? who : `an artifact's page ${who} used`;
 }
 
-/** The visible text of a projected entry, as plain text: what a person or Pi wrote. */
-export function entryText(entry: ClientEntry): string {
-    if (entry.kind === "user" && entry.page !== undefined) {
+/** A message whole, for reading: what a page sent by its title, comments with what they quote. */
+export function saidText(entry: Extract<ClientEntry, { kind: "user" }>): string {
+    if (entry.page !== undefined) {
         return artifactSendLine({ title: entry.page.title, json: entry.text });
     }
 
+    return entry.comments === undefined
+        ? entry.text
+        : commentsLine({ title: entry.comments.title, comments: entry.comments.list });
+}
+
+/** The visible text of a projected entry, as plain text: what a person or Pi wrote. */
+export function entryText(entry: ClientEntry): string {
     if (entry.kind === "user") {
-        const [written, files] = splitAttachments(entry.text);
+        const [written, files] = splitAttachments(saidText(entry));
 
         // A message of files alone says so: a quote or a pin of it is not empty.
         return written.trim() === "" && files !== undefined ? "(attachments)" : written;

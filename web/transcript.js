@@ -1,6 +1,7 @@
 // The conversation, as a column of turns: a person's message, then what Pi did (its thinking and tool calls folded
 // into one line that opens into a timeline), then Pi's reply, any approval, and the live line while Pi works.
-import { openArtifact } from "./artifact-panel.js";
+import { ArtifactFrame } from "./artifact-frame.js";
+import { addressOf, openArtifact } from "./artifact-panel.js";
 import { Component } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, initials, personColor } from "./avatar.js";
@@ -331,13 +332,13 @@ function clock(at) {
 }
 
 /**
- * A person's message: a filled row with a prompt mark, the accent's for your own and the author's color for someone
- * else's, then who sent it and when, and what they wrote.
+ * What someone sent from an artifact: a value its page sent as they used it (`pi.send`), or their comments on a Markdown
+ * one, each under the passage it is about. Both name the artifact, a tap away.
  */
-/** What someone sent from an artifact's page (`pi.send`): theirs, by the page, which it names, with the value it sent. */
 function ArtifactSend({ entry }) {
-    const { page, text } = entry;
-    const value = JSON.parse(text);
+    const { comments, text } = entry;
+    const page = entry.page ?? { ...comments, version: comments.list.at(-1).version };
+    const value = comments ? null : JSON.parse(text);
 
     return html`<div class="user-row" data-part="prompt-row" id=${`entry-${entry.id}`}>
         <div
@@ -355,17 +356,30 @@ function ArtifactSend({ entry }) {
             <div class="prompt-body" data-part="prompt-text">
                 <button
                     class="chip"
-                    title="Sent from this page"
+                    title=${comments ? "Comments on this document" : "Sent from this page"}
                     onClick=${() => openArtifact(page.id, page.version)}
                 >
                     <${Icon} name="file" size=${13} /> ${page.title} · v${page.version}
                 </button>
-                <pre>${typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+                ${
+                    comments
+                        ? comments.list.map(
+                              (comment) => html`<div class="comment-said">
+                                  <blockquote>${comment.quote}</blockquote>
+                                  <p>${comment.text}</p>
+                              </div>`,
+                          )
+                        : html`<pre>${typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>`
+                }
             </div>
         </div>
     </div>`;
 }
 
+/**
+ * A person's message: a filled row with a prompt mark, the accent's for your own and the author's color for someone
+ * else's, then who sent it and when, and what they wrote.
+ */
 function UserEntry({ entry, view, users }) {
     const [fresh] = useState(() => settledFor !== null && settledFor === view.conversation?.id);
 
@@ -1218,6 +1232,7 @@ function ToolStep({
                 }
                 ${
                     artifact &&
+                    !artifact.inline &&
                     html`<button
                         class="artifact-link"
                         onClick=${() => openArtifact(artifact.id, artifact.version)}
@@ -1570,6 +1585,50 @@ function ActivityGroup({
                 })}
             </div>`
         }
+        ${item.steps.map(({ block }) => {
+            const made = results.get(block.id)?.details;
+
+            return (
+                block.name === "artifact" &&
+                made?.inline &&
+                html`<${InlinePage} key=${`page:${block.id}`} conversationId=${conversationId} made=${made} />`
+            );
+        })}
+    </div>`;
+}
+
+/**
+ * A page Pi shows in its reply (`artifact` with `inline`), at work there, whether the calls above it are folded or not.
+ * An artifact's last one shows its newest version; those before it are a way to theirs.
+ */
+function InlinePage({ conversationId, made }) {
+    const artifact = store.state.view.artifacts.find((each) => each.id === made.id);
+    const newest = artifact?.versions.at(-1);
+    const last = artifact?.versions.findLast((each) => each.inline)?.version;
+
+    if (artifact?.type !== "html" || last !== made.version) {
+        return html`<button class="artifact-link" onClick=${() => openArtifact(made.id, made.version)}>
+            Open ${made.title} · version ${made.version} →
+        </button>`;
+    }
+
+    const address = `${addressOf(conversationId, artifact.id, newest.version)}?inline`;
+
+    return html`<div class="inline-page" data-part="inline-page">
+        <div class="inline-page-head">
+            <span class="inline-page-title">${artifact.title}</span>
+            ${newest.errors?.length > 0 && html`<span class="warn">${newest.errors.length === 1 ? "1 error" : `${newest.errors.length} errors`}</span>`}
+            <button class="link" onClick=${() => openArtifact(artifact.id, newest.version)}>Open</button>
+        </div>
+        <${ArtifactFrame}
+            key=${address}
+            conversationId=${conversationId}
+            artifact=${artifact}
+            version=${newest.version}
+            address=${address}
+            title=${artifact.title}
+            fit=${true}
+        />
     </div>`;
 }
 
@@ -2070,8 +2129,8 @@ function lastPromptText() {
     for (let index = view.order.length - 1; index >= 0; index--) {
         const entry = view.entries.get(view.order[index]);
 
-        if (entry?.page) {
-            // A page's own words, sent as someone used it: only the page sends them again.
+        if (entry?.page || entry?.comments) {
+            // A page's own words, sent as someone used it, or comments with what they quote: not sent again as text.
             return null;
         }
 
@@ -2419,7 +2478,7 @@ function EntryView({ entry }) {
         return html`<${NoteEntry} entry=${entry} />`;
     }
 
-    if (entry.kind === "user" && entry.page) {
+    if (entry.kind === "user" && (entry.page || entry.comments)) {
         return html`<${ArtifactSend} entry=${entry} />`;
     }
 
@@ -2506,7 +2565,12 @@ function callDeps(block, results, slots, approvals) {
     }
 
     if (block.name === "artifact") {
+        const made = results.get(block.id)?.details;
+        const shown = made?.inline && view.artifacts?.find((each) => each.id === made.id);
+
         deps.push((view.artifacts ?? []).map((each) => `${each.id}:${each.type}`).join());
+        // A page in the reply follows its newest version and its state.
+        deps.push(shown ? JSON.stringify([shown.title, shown.state, shown.versions.at(-1)]) : "");
     }
 
     if (block.name === "subagent") {
@@ -3058,7 +3122,8 @@ export function Transcript() {
             grew &&
             counted.current > 0 &&
             newest?.kind === "user" &&
-            (view.authors?.[newest.id] ?? newest.page?.by) === store.state.me?.id &&
+            (view.authors?.[newest.id] ?? newest.page?.by ?? newest.comments?.by) ===
+                store.state.me?.id &&
             !stick.current
         ) {
             stick.current = true;
@@ -3136,12 +3201,17 @@ export function Transcript() {
         const gliding = () =>
             touching ||
             (performance.now() - released < GLIDE_MS && performance.now() - moved < 100);
-        const observer = new ResizeObserver(() => {
+
+        const stay = () => {
             if (stick.current && !gliding()) {
                 element.scrollTop = element.scrollHeight;
             }
-        });
+        };
 
+        const observer = new ResizeObserver(stay);
+
+        // A page in a reply took its height (`artifact-frame.js`).
+        document.addEventListener("pocket:fitted", stay);
         element.addEventListener("touchstart", down, { passive: true });
         element.addEventListener("touchend", up, { passive: true });
         element.addEventListener("touchcancel", up, { passive: true });
@@ -3150,6 +3220,7 @@ export function Transcript() {
 
         return () => {
             observer.disconnect();
+            document.removeEventListener("pocket:fitted", stay);
             element.removeEventListener("touchstart", down);
             element.removeEventListener("touchend", up);
             element.removeEventListener("touchcancel", up);

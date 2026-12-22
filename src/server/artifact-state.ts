@@ -6,7 +6,8 @@
  */
 import type { JsonValue } from "@earendil-works/chord/json";
 import { type ConversationId, defineDocFamily, type Tx } from "@earendil-works/pi-durable";
-import { type ArtifactMeta, ArtifactsDoc, rebased } from "./docs.ts";
+import { type ArtifactMeta, ArtifactsDoc, type ArtifactType, rebased } from "./docs.ts";
+import type { ArtifactComment } from "./entry-format.ts";
 import { HttpError } from "./errors.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -106,19 +107,58 @@ export function applyOps(state: { value: JsonObject }, ops: readonly StateOp[]):
     }
 }
 
-/** An HTML artifact of a conversation, from its index: the only kind whose page has `pi`. */
-export function htmlArtifact(
+const KINDS = { html: "HTML", markdown: "Markdown", svg: "SVG" } as const;
+
+/** An artifact of a conversation, from its index, when it is of the kind asked for. */
+export function artifactOf(
     items: Readonly<Record<string, ArtifactMeta>> | undefined,
     artifact: string,
+    type: ArtifactType,
 ): ArtifactMeta {
     const meta =
         items !== undefined && Object.hasOwn(items, artifact) ? items[artifact] : undefined;
 
-    if (meta?.type !== "html") {
-        throw new HttpError(404, `There is no HTML artifact ${artifact}`);
+    if (meta?.type !== type) {
+        throw new HttpError(404, `There is no ${KINDS[type]} artifact ${artifact}`);
     }
 
     return meta;
+}
+
+/** An HTML artifact: the only kind whose page has `pi`. */
+export const htmlArtifact = (
+    items: Readonly<Record<string, ArtifactMeta>> | undefined,
+    artifact: string,
+): ArtifactMeta => artifactOf(items, artifact, "html");
+
+/** The most comments one send carries, and how long a quote and a comment may be (as in Roam). */
+const COMMENTS = 50;
+const QUOTE_MAX = 2_000;
+const COMMENT_MAX = 4_000;
+
+/** The comments someone sent on a Markdown artifact, checked. */
+export function sentComments(value: unknown, meta: ArtifactMeta): ArtifactComment[] {
+    if (!Array.isArray(value) || value.length === 0 || value.length > COMMENTS) {
+        throw new HttpError(400, `Send 1 to ${COMMENTS} comments at once`);
+    }
+
+    return value.map((each: unknown) => {
+        const { version, quote, text } = (each ?? {}) as Record<string, unknown>;
+
+        if (!meta.versions.some((known) => known.version === version)) {
+            throw new HttpError(404, "No such version");
+        }
+
+        if (typeof quote !== "string" || quote.trim() === "" || quote.length > QUOTE_MAX) {
+            throw new HttpError(400, `A comment quotes at most ${QUOTE_MAX} characters`);
+        }
+
+        if (typeof text !== "string" || text.trim() === "" || text.length > COMMENT_MAX) {
+            throw new HttpError(400, `A comment has at most ${COMMENT_MAX} characters`);
+        }
+
+        return { version: version as number, quote: quote.trim(), text: text.trim() };
+    });
 }
 
 /** Whether a value nests deeper than `most` lists and objects. */

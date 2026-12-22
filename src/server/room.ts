@@ -51,6 +51,9 @@ import {
     ARTIFACT_SEND_ENTRY,
     type ArtifactSendData,
     artifactSendLine,
+    COMMENTS_ENTRY,
+    type CommentsData,
+    commentsLine,
     COMMAND_ENTRY,
     SHELL_ENTRY,
 } from "./entry-format.ts";
@@ -227,6 +230,10 @@ function queuedText(content: unknown, entry?: unknown): string {
 
     if (sent?.kind === ARTIFACT_SEND_ENTRY) {
         return artifactSendLine(sent.data as ArtifactSendData);
+    }
+
+    if (sent?.kind === COMMENTS_ENTRY) {
+        return commentsLine(sent.data as CommentsData);
     }
 
     if (typeof content === "string") {
@@ -724,6 +731,7 @@ export class Room {
                     version: version.version,
                     size: version.size,
                     createdAt: version.createdAt,
+                    ...(version.inline === true ? { inline: true } : {}),
                     ...(version.errors === undefined
                         ? {}
                         : { errors: version.errors.map((error) => snippet(error, 300)) }),
@@ -778,6 +786,7 @@ export class Room {
                 key: item.key,
                 mode: item.mode,
                 ...(item.by === undefined ? {} : { by: item.by }),
+                ...(item.entry === undefined ? {} : { fixed: true }),
                 text: cutQueued(queuedText(item.content, item.entry)),
             })),
             // The branch is read from the repository each time, so one Pi or a person switched to shows on the next update.

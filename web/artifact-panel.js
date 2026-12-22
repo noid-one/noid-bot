@@ -2,6 +2,7 @@
 // on narrow ones the viewer covers the screen (`sheets/viewers.js`). Both draw `ArtifactView`: a bar with the version, what
 // went wrong in it, and the page's frame.
 import { useState } from "preact/hooks";
+import { CommentedDocument } from "./artifact-comments.js";
 import { ArtifactFrame } from "./artifact-frame.js";
 import { closePeople, closeSheet, filesShown, openSheet, panelsBeside, store } from "./store.js";
 import { browserAvailable } from "./browser.js";
@@ -99,6 +100,10 @@ function themeQuery() {
     })}`;
 }
 
+/** Where a version of an artifact is served as its own page. */
+export const addressOf = (conversationId, id, version, type) =>
+    `/a/${conversationId}/${encodeURIComponent(id)}/${version ?? "latest"}${type === "markdown" ? themeQuery() : ""}`;
+
 /**
  * An artifact's bar and page. Without a `version` it shows the newest, and follows it; `onPick` hears of another chosen in
  * the bar.
@@ -111,7 +116,8 @@ export function ArtifactView({ id, version, covering = false, onPick, onClose })
     const latest = artifact?.versions.at(-1);
     const shown = version ?? latest?.version;
     const errors = shown === latest?.version ? (latest?.errors ?? []) : [];
-    const address = `/a/${conversationId}/${encodeURIComponent(id)}/${shown ?? "latest"}${artifact?.type === "markdown" ? themeQuery() : ""}`;
+    const address = addressOf(conversationId, id, shown, artifact?.type);
+    const frameKey = `${address}#${nonce}`;
     const pick = (next) => onPick(next === latest.version ? undefined : next);
 
     return html`<header class="viewer-head">
@@ -159,14 +165,27 @@ export function ArtifactView({ id, version, covering = false, onPick, onClose })
             </div>`
         }
         ${
+            artifact?.type === "markdown" &&
+            html`<${CommentedDocument}
+            conversationId=${conversationId}
+            id=${id}
+            version=${shown}
+            address=${address}
+            title=${artifact.title}
+            covering=${covering}
+            frameKey=${frameKey}
+        />`
+        }
+        ${
             artifact !== undefined &&
+            artifact.type !== "markdown" &&
             html`<${ArtifactFrame}
-            key=${`${address}#${nonce}`}
+            key=${frameKey}
             conversationId=${conversationId}
             artifact=${artifact}
             version=${shown}
             address=${address}
-            title=${artifact?.title ?? id}
+            title=${artifact.title}
             covering=${covering}
         />`
         }`;

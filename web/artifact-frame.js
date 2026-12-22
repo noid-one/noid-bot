@@ -3,9 +3,18 @@
 // and whether they may are this side's and the server's.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { keepFocus, pageTouched } from "./page-touch.js";
+import { MAX_HEIGHT, MIN_HEIGHT, useFitHeight } from "./run-frame.js";
 import { api, notify, store, uid } from "./store.js";
 import { html } from "./ui.js";
 
+/**
+ * What an artifact's page may do in its frame: run, but with an origin of its own, away from the app. A tab it opens is one
+ * like any other, as from a link in a reply: a site in the sandbox too would have no sign-in or storage of its own.
+ */
+export const SANDBOX =
+    "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-downloads";
+/** How tall each page in a reply was, by address: shown again, it takes its place at once. */
+const heights = new Map();
 /** How long after a tap in the page it may still send: time for what it does first, such as a request. */
 const TAP_MS = 60_000;
 /** How long errors are gathered before they go to the server: a page that breaks has several at once. */
@@ -91,10 +100,24 @@ function inOrder() {
 }
 
 /**
- * A version of an artifact in its frame. `hidden` says the chat is not in view beside it, so a send says it went. Give it a
- * key that changes with what it shows: each page has its own port.
+ * A version of an artifact in its frame. `covering` says the chat is not in view beside it, so a send says it went;
+ * `fit`, that the frame is as tall as its page (up to a limit), as in a reply. Give it a key that changes with what it
+ * shows: each page has its own port.
  */
-export function ArtifactFrame({ conversationId, artifact, version, address, title, covering }) {
+export function ArtifactFrame({
+    conversationId,
+    artifact,
+    version,
+    address,
+    title,
+    covering = false,
+    fit = false,
+}) {
+    const [height, fitHeight, resetFit] = useFitHeight(
+        heights.get(address) ?? MIN_HEIGHT * 3,
+        MIN_HEIGHT,
+        MAX_HEIGHT,
+    );
     const ref = useRef(null);
     const port = useRef(null);
     const shows = useRef({});
@@ -171,7 +194,9 @@ export function ArtifactFrame({ conversationId, artifact, version, address, titl
         const hear = (from, data) => {
             const { at: path, version: shown } = shows.current;
 
-            if (data.kind === "tap") {
+            if (data.kind === "size" && fit && Number.isFinite(data.height)) {
+                fitHeight(data.height, data.fills === true);
+            } else if (data.kind === "tap") {
                 claimed = Date.now();
                 checking ??= checkTap();
             } else if (data.kind === "error" && typeof data.text === "string") {
@@ -224,6 +249,7 @@ export function ArtifactFrame({ conversationId, artifact, version, address, titl
             tapped = -Infinity;
             checking = undefined;
             port.current = opened;
+            resetFit();
             opened.onmessage = ({ data }) => hear(opened, data);
             void refresh(opened);
         };
@@ -244,6 +270,13 @@ export function ArtifactFrame({ conversationId, artifact, version, address, titl
         };
     }, []);
 
+    useLayoutEffect(() => {
+        if (fit) {
+            heights.set(address, height);
+            document.dispatchEvent(new Event("pocket:fitted"));
+        }
+    }, [height]);
+
     // Changed by another tab, or by Pi; or this page's own change arrived.
     useEffect(() => {
         if (bridged) {
@@ -254,8 +287,10 @@ export function ArtifactFrame({ conversationId, artifact, version, address, titl
     return html`<iframe
         ref=${ref}
         src=${address}
-        sandbox="allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads"
+        sandbox=${SANDBOX}
         allow="fullscreen; clipboard-write; accelerometer; gyroscope"
         title=${title}
+        loading=${fit ? "lazy" : undefined}
+        style=${fit ? `height:${height}px` : undefined}
     ></iframe>`;
 }

@@ -188,6 +188,8 @@ Each is a `data-part` attribute. Some elements have two (`data-part="composer-bu
 | `files-panel`        | The Files tile                                            |
 | `browser-panel`      | The Browser panel                                         |
 | `artifact-panel`     | An artifact beside the conversation                       |
+| `artifact-comments`  | Under a Markdown artifact: comments not sent yet          |
+| `inline-page`        | A page Pi shows in its reply                              |
 | `subagents-board`    | The subagents board                                       |
 | `running-board`      | The Running now board                                     |
 | `running-timeline`   | Its Coming up timeline                                    |

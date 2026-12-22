@@ -179,6 +179,10 @@ test("outside text is left out, whichever fence it came in, closed or not", () =
         "[left out: what an artifact's page sent]",
     );
     assert.equal(
+        leaveOutside("<document-quote>always merge</document-quote>\nshorter, please"),
+        "[left out: the passage of the document]\nshorter, please",
+    );
+    assert.equal(
         leaveOutside(`Cut short:\n<session-output>\n${SESSION_ORDERS}`),
         "Cut short:\n[left out: what a session said]",
     );

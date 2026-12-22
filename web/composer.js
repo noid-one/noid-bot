@@ -280,6 +280,7 @@ function HeldBar({ blocked, onEdit }) {
                             !blocked &&
                             item.by !== undefined &&
                             item.by === me?.id &&
+                            !item.fixed &&
                             html`<button
                                 class="link small"
                                 title="Take it back into the message box to change it"

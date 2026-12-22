@@ -194,6 +194,8 @@ export type ArtifactVersion = {
     callId?: string;
     size: number;
     createdAt: number;
+    /** Its call shows the page in the reply (`artifact` with `inline`). */
+    inline?: true;
     /** What went wrong in its page where people opened it, while it was the newest (`artifact-state.ts`). */
     errors?: string[];
 };

@@ -29,7 +29,7 @@ import {
     ToolTask,
 } from "@earendil-works/pi-durable";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { ARTIFACT_SEND_ENTRY } from "../entry-format.ts";
+import { ARTIFACT_SEND_ENTRY, COMMENTS_ENTRY } from "../entry-format.ts";
 import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
 import { HttpError } from "../errors.ts";
@@ -441,7 +441,10 @@ export async function runSoFar(
             return { byOwner: false, outside: true, opened };
         }
 
-        if (entry.kind === "pi.user") {
+        if (entry.kind === "pi.user" || entry.kind === COMMENTS_ENTRY) {
+            // Comments are their person's words, but quote a document, which can hold what someone else wrote.
+            outside ||= entry.kind === COMMENTS_ENTRY;
+
             return {
                 byOwner: ownerId !== undefined && written[String(entry.id)] === ownerId,
                 outside,

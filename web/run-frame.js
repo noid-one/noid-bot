@@ -9,9 +9,10 @@ import { html } from "./ui.js";
  */
 const SANDBOX =
     "allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads";
+
 /** How tall a frame may grow to fit its page: past it, the page scrolls inside. */
-const MAX_HEIGHT = 900;
-const MIN_HEIGHT = 48;
+export const MAX_HEIGHT = 900;
+export const MIN_HEIGHT = 48;
 
 /**
  * The height that fits a page in a frame, from what it says it needs now. A page sized by its frame (`100vh`) asks
