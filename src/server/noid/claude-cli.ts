@@ -305,28 +305,34 @@ export function errorWords(text: string): string {
 /** A tool's parameters, as JSON Schema: what `normalizeArguments` reads of them. */
 type ParameterSchema = { properties?: Record<string, unknown> };
 
-/** Whether a property's schema takes a JSON array or object (its `type`, or one of an `anyOf`/`oneOf`). */
-function takesStructure(schema: unknown): boolean {
+/** The JSON types a property's schema names: its `type`, and those of each `anyOf`/`oneOf` branch. */
+function typesOf(schema: unknown): unknown[] {
     if (schema === null || typeof schema !== "object") {
-        return false;
+        return [];
     }
 
     const { type, anyOf, oneOf } = schema as { type?: unknown; anyOf?: unknown; oneOf?: unknown };
-    const types = Array.isArray(type) ? type : [type];
 
-    return (
-        types.includes("array") ||
-        types.includes("object") ||
-        [anyOf, oneOf].some((list) => Array.isArray(list) && list.some(takesStructure))
-    );
+    return [
+        ...(Array.isArray(type) ? type : [type]),
+        ...[anyOf, oneOf].flatMap((list) => (Array.isArray(list) ? list.flatMap(typesOf) : [])),
+    ];
+}
+
+/** Whether a property takes a JSON array or object and not a string: only then is text in it meant as JSON. */
+function takesStructure(schema: unknown): boolean {
+    const types = typesOf(schema);
+
+    return (types.includes("array") || types.includes("object")) && !types.includes("string");
+}
+
+/** Whether a value is a JSON object (not an array). */
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** `text` read as JSON when it is a JSON array or object; undefined otherwise. */
 function structureIn(text: string): unknown {
-    if (!/^\s*[[{]/.test(text)) {
-        return undefined;
-    }
-
     try {
         const value: unknown = JSON.parse(text);
 
@@ -342,7 +348,7 @@ function structureIn(text: string): unknown {
  * text, in an "arguments" key; pi-ai then refuses the call (live: 8 of Sonnet's 11 ask calls, 3 bash calls). Only
  * what the schema says takes an array or object is read; a string it takes stays as it came, JSON or not.
  */
-export function normalizeArguments(
+function normalizeArguments(
     args: Record<string, unknown>,
     schema: ParameterSchema | undefined,
 ): Record<string, unknown> {
@@ -352,32 +358,25 @@ export function normalizeArguments(
         return args;
     }
 
-    const keys = Object.keys(args);
     let result = args;
 
-    if (keys.length === 1 && keys[0] === "arguments" && !("arguments" in properties)) {
+    if (Object.keys(args).join() === "arguments" && !("arguments" in properties)) {
         const inner =
             typeof args.arguments === "string" ? structureIn(args.arguments) : args.arguments;
 
-        if (inner !== null && typeof inner === "object" && !Array.isArray(inner)) {
-            result = inner as Record<string, unknown>;
+        if (isRecord(inner)) {
+            result = inner;
         }
     }
 
-    let changed: Record<string, unknown> | undefined;
-
-    for (const [key, value] of Object.entries(result)) {
-        if (typeof value === "string" && takesStructure(properties[key])) {
-            const parsed = structureIn(value);
-
-            if (parsed !== undefined) {
-                changed ??= { ...result };
-                changed[key] = parsed;
-            }
-        }
-    }
-
-    return changed ?? result;
+    return Object.fromEntries(
+        Object.entries(result).map(([key, value]) => [
+            key,
+            typeof value === "string" && takesStructure(properties[key])
+                ? (structureIn(value) ?? value)
+                : value,
+        ]),
+    );
 }
 
 /** Claude Code's final result, as an answer: text and calls, or an error. `tools`: each tool's parameters, by name. */
@@ -387,7 +386,7 @@ export function answerOf(
         result?: unknown;
         structured_output?: { text?: unknown; tool_calls?: unknown };
     },
-    tools: ReadonlyMap<string, ParameterSchema | undefined> = new Map(),
+    tools: ReadonlyMap<string, ParameterSchema> = new Map(),
 ): {
     content: FauxContentBlock[];
     stopReason: AssistantMessage["stopReason"];
@@ -410,30 +409,21 @@ export function answerOf(
                       return [];
                   }
 
-                  let args = call.arguments;
-
                   // A model may give its arguments as JSON text.
-                  if (typeof args === "string") {
-                      try {
-                          args = JSON.parse(args);
-                      } catch {
-                          // Left as it is: refused below, where the model sees why.
-                      }
-                  }
-
+                  const args =
+                      typeof call.arguments === "string"
+                          ? (structureIn(call.arguments) ?? call.arguments)
+                          : call.arguments;
                   const made = fauxToolCall(
                       call.name,
-                      (args !== null && typeof args === "object" && !Array.isArray(args)
-                          ? normalizeArguments(
-                                args as Record<string, unknown>,
-                                tools.get(call.name),
-                            )
+                      (isRecord(args)
+                          ? normalizeArguments(args, tools.get(call.name))
                           : {}) as never,
                   );
 
                   // Arguments that are no object: the call fails as the tool's arguments would, and the model hears why.
                   return [
-                      args !== null && typeof args === "object" && !Array.isArray(args)
+                      isRecord(args)
                           ? made
                           : {
                                 ...made,

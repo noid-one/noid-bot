@@ -1,6 +1,7 @@
 import {
     type App,
     cleanUp,
+    context,
     lastText,
     modelTexts,
     newSession,
@@ -25,6 +26,8 @@ import { Browsers } from "../src/server/browser.ts";
 import { findBrowser } from "../src/server/browser/discovery.ts";
 import type { BrowserPage } from "../src/server/browser/page.ts";
 import { VIEWPORTS } from "../src/server/browser/viewport.ts";
+import { addActivity } from "../src/server/collab.ts";
+import { ChatDoc } from "../src/server/docs.ts";
 import { createHandler } from "../src/server/http.ts";
 
 const chromium = findBrowser();
@@ -264,6 +267,69 @@ test("local Markdown file links use the viewer", real, async () => {
     );
 });
 
+test("a chat line counted again in place reaches an open tab, in its new place", real, async () => {
+    const id = await newSession(app);
+    const scheduler = { id: "pi", name: "Schedules" };
+    const chat = async (change: (doc: Parameters<typeof addActivity>[0]) => void) =>
+        app.harness.commit(async (tx) => {
+            change(await tx.doc(ChatDoc, id));
+        }, context);
+    const shown = () =>
+        inPage<string[]>(`
+        const { store } = await import("/store.js");
+        return JSON.stringify(store.state.chat.filter((message) => message.kind === "event").map((message) => message.text));
+    `);
+
+    await fresh();
+    await goTo(id);
+    await reach({ path: `/s/${id}` }, "the session");
+    await chat((doc) => {
+        addActivity(doc, scheduler, "skipped “alpha”: a limit.", 1);
+        addActivity(doc, scheduler, "skipped “beta”: a limit.", 2);
+    });
+    await until(async () => (await shown()).length === 2, "both lines to show");
+    // As a skip counts one again: its text changes, and it moves to the end.
+    await chat(({ messages }) => {
+        const [line] = messages.splice(-2, 1);
+
+        line!.text = "skipped “alpha” 2 times: a limit.";
+        line!.at = 3;
+        messages.push(line!);
+    });
+    await until(
+        async () =>
+            (await shown()).join() === "skipped “beta”: a limit.,skipped “alpha” 2 times: a limit.",
+        "the counted line, last",
+    );
+
+    // A new message from someone else still pops up, once; the lines said again do not.
+    const notices = () =>
+        inPage<string[]>(`
+        const { store } = await import("/store.js");
+        return JSON.stringify(store.state.notices.map((notice) => notice.message));
+    `);
+    const before = (await notices()).length;
+    const gus = app.config.addUser("Gus", "guest").user;
+
+    try {
+        await app.collab.postChat(id, gus, { text: "hello there", requestId: "gus-1" });
+        await until(
+            async () => (await notices()).some((notice) => notice.includes("hello there")),
+            "Gus's message to pop up",
+        );
+        await chat(({ messages }) => {
+            messages.find((message) => message.text.startsWith("skipped “beta”"))!.at = 4;
+        });
+        await until(
+            async () => (await shown()).at(-1) === "skipped “beta”: a limit.",
+            "beta, last",
+        );
+        assert.equal((await notices()).length, before + 1, "one notice: Gus's message");
+    } finally {
+        app.config.removeUser(gus.id);
+    }
+});
+
 test(
     "a folder path in inline code opens its entries in the viewer; a lone name or a command stays code",
     real,
@@ -273,7 +339,7 @@ test(
         await say(
             app,
             id,
-            "See `reports/2026/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `/error/`, and `src/app.ts`.",
+            "See `reports/2026/`, `../../reports/`, `/tmp/out/`, `ee/`, `npm run build/`, `s/foo/bar/`, `tr/a-z/A-Z/`, `/error/`, and `src/app.ts`.",
         );
         await fresh();
         await goTo(id);
@@ -293,10 +359,12 @@ test(
 
         assert.deepEqual(marked, {
             "reports/2026/": "reports/2026/",
+            "../../reports/": "../../reports/",
             "/tmp/out/": "/tmp/out/",
             "ee/": null,
             "npm run build/": null,
             "s/foo/bar/": null,
+            "tr/a-z/A-Z/": null,
             "/error/": null,
             "src/app.ts": "src/app.ts",
         });

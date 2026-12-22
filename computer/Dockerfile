@@ -79,10 +79,12 @@ RUN set -eux; \
   tar -xzf "$archive" -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
   rm -f "$archive"; \
   gh --version
+# The system's programs, then Homebrew's: PATH without ~/.local/bin, which noid-browser runs with (bots' tools come first).
+ENV NOID_SYSTEM_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin
 ENV LANG=C.UTF-8 \
     DISPLAY=:100 \
     HOME=/home/noid \
-    PATH=/home/noid/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin \
+    PATH=/home/noid/.local/bin:$NOID_SYSTEM_PATH \
     UV_TOOL_DIR=/home/noid/.local/share/uv/tools \
     UV_TOOL_BIN_DIR=/home/noid/.local/bin \
     UV_PYTHON_INSTALL_DIR=/home/noid/.local/share/uv/python \

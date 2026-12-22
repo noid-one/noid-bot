@@ -19,8 +19,9 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { AuthorsDoc, ChatDoc, type Schedule, ScheduleDoc } from "../src/server/docs.ts";
 import { runningBoard } from "../src/server/running.ts";
+import { sendingRequest } from "../src/server/schedules.ts";
 import {
     describeMoment,
     describeRepeat,
@@ -179,6 +180,30 @@ async function userTexts(id: ConversationId): Promise<string[]> {
         .map((entry) => JSON.stringify(entry.model));
 }
 
+/** What a run of a schedule's time that crashed after its send leaves: the message, sent, and nothing written down. */
+async function sentBeforeACrash(
+    id: ConversationId,
+    schedule: Schedule,
+    run: number,
+): Promise<void> {
+    await (await app.harness.conversation(id, context))!.submit(
+        {
+            type: "input",
+            content: schedule.content,
+            whenBusy: "followUp",
+            requestId: sendingRequest(schedule, String(run)),
+        },
+        context,
+    );
+}
+
+/** Put a session over its spend limit: $2 spent of $1. */
+async function overSpendLimit(id: ConversationId): Promise<void> {
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+}
+
 const items = async (id: ConversationId) =>
     Object.values((await app.harness.snapshot(ScheduleDoc, id, context))?.items ?? {});
 
@@ -298,13 +323,44 @@ test("a repeat whose run hit a quota that resets hours away waits it out (rakazo
     await restartLater(21);
     await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
     await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
+    const first = (await items(id))[0]!.next;
+
     // Twenty minutes on, the repeat holds: no run that would fail the same way.
     await restartLater(21);
-    await until(async () => (await items(id))[0]?.runs === 2, "the held tick");
+    await until(async () => (await items(id))[0]!.next > first, "the held tick");
     assert.equal(await sent(), 1, "held while the quota is out");
+    assert.equal((await items(id))[0]?.runs, 1, "a held time is no run");
     // Past the reset, it goes out again.
     await restartLater(180);
     await until(async () => (await sent()) === 2, "the run after the reset");
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
+test("a time held for a quota still counts a message a crashed run of it sent", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const sent = async () =>
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] quota ping")).length;
+
+    await restartLater(21);
+    await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
+    await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
+    const schedule = (await items(id))[0]!;
+
+    // A run of the next time sent its message, then the server stopped before it wrote that down: the run again
+    // finds the quota out, and must count the message, so the time after the reset does not reuse its request id.
+    await sentBeforeACrash(id, schedule, 1);
+    await until(async () => (await sent()) === 2 && !app.isBusy(id), "the crashed run's message");
+    await restartLater(21);
+    await until(async () => (await items(id))[0]!.next > schedule.next, "the held tick");
+    assert.equal((await items(id))[0]?.runs, 2, "the message that went out counts");
+    assert.equal(await sent(), 2, "not sent twice");
+    // Past the reset, a new message goes out.
+    await restartLater(180);
+    await until(async () => (await sent()) === 3, "the run after the reset");
     await app.commands.cancelSchedule(id, owner(app), repeat.id);
 });
 
@@ -435,9 +491,7 @@ test("a schedule is cancelled once its person may not steer anymore or a limit i
     await app.commands.schedule(id, gus, { when: "in 10m from Gus", zone: "UTC" });
     await app.commands.schedule(id, owner(app), { when: "in 10m from the owner", zone: "UTC" });
     app.config.updateUser(gus.id, { role: "viewer" });
-    await app.spend.setSessionBudget(owner(app), id, 1);
-    await recordCost(app, id, 2);
-    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await overSpendLimit(id);
     await assert.rejects(app.commands.schedule(id, owner(app), { when: "in 10m one more" }), {
         status: 409,
         message: /spend limit/,
@@ -459,9 +513,7 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
         zone: "UTC",
     });
 
-    await app.spend.setSessionBudget(owner(app), id, 1);
-    await recordCost(app, id, 2);
-    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await overSpendLimit(id);
 
     const item = async () =>
         (await app.harness.snapshot(ScheduleDoc, id, context))?.items[repeat.id];
@@ -502,6 +554,66 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
         "the repeat to go out once the limit is raised",
     );
     await until(async () => (await item())?.runs === 1, "its run to count");
+});
+
+test("a time its crashed run sent counts as sent, though a spend limit is reached now", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m crossed ping",
+        zone: "UTC",
+    });
+    const schedule = (await items(id))[0]!;
+
+    // A run of the first time sent its message, which crossed the limit, then the server stopped before it wrote that
+    // down: the run again finds the limit reached, and must count the message as sent, not skip the time.
+    await sentBeforeACrash(id, schedule, 0);
+    await overSpendLimit(id);
+    await restartLater(21);
+    await until(async () => (await items(id))[0]!.next > schedule.next, "the replayed tick");
+    const item = (await items(id))[0]!;
+
+    assert.equal(item.runs, 1, "the message that went out counts");
+    assert.equal(item.skipped, undefined, "the time is not skipped");
+    assert.equal(
+        item.history?.at(-1)?.requestId,
+        sendingRequest(schedule, "0"),
+        "and is in its history",
+    );
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
+test("two repeats skipping at a spend limit count their skips each in one line, not a line a time", async () => {
+    const id = await newSession(app);
+    const first = await app.commands.schedule(id, owner(app), {
+        when: "every 20m alpha",
+        zone: "UTC",
+    });
+    const second = await app.commands.schedule(id, owner(app), {
+        when: "every 20m beta",
+        zone: "UTC",
+    });
+
+    await overSpendLimit(id);
+    const lines = async () =>
+        ((await app.harness.snapshot(ChatDoc, id, context))?.messages ?? [])
+            .filter((each) => each.kind === "event" && each.text.startsWith("skipped"))
+            .map((each) => each.text)
+            .sort();
+
+    for (const times of [1, 2, 3]) {
+        await restartLater(times === 1 ? 21 : 20);
+        await until(
+            async () => (await items(id)).every((item) => item.skipped === times),
+            `both to skip ${String(times)} times`,
+        );
+    }
+
+    assert.deepEqual(await lines(), [
+        "skipped “alpha” 3 times: this session reached its $1.00 spend limit.",
+        "skipped “beta” 3 times: this session reached its $1.00 spend limit.",
+    ]);
+    await app.commands.cancelSchedule(id, owner(app), first.id);
+    await app.commands.cancelSchedule(id, owner(app), second.id);
 });
 
 test("archiving a session says how many repeating schedules keep running there", async () => {

@@ -67,6 +67,7 @@ import {
 } from "./projection.ts";
 import { describeRepeat } from "./when.ts";
 import { fingerprint } from "../../web/text-hash.js";
+import { STILL_QUEUED } from "./schedules.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -466,16 +467,21 @@ export class Room {
 
     setDoc(kind: string, value: Record<string, unknown> | null): void {
         if (kind === ChatDoc.definition.kind) {
-            // Chat goes out on its own: new messages only, without resending the view.
+            // Chat goes out on its own, without resending the view: new messages, and lines changed in place (an
+            // event said again or counted again), which go last.
             const messages = [...((value?.messages as ChatMessage[]) ?? [])];
-            const known = new Set(this.chat.map((message) => message.id));
-            const added = messages.filter((message) => !known.has(message.id));
+            const before = new Map(this.chat.map((message) => [message.id, message]));
+            const changed = messages.filter((message) => {
+                const was = before.get(message.id);
+
+                return was === undefined || was.text !== message.text || was.at !== message.at;
+            });
 
             this.chat = messages;
 
-            if (added.length > 0) {
+            if (changed.length > 0) {
                 for (const client of this.clients) {
-                    client.send("chat", { conversationId: this.id, messages: added });
+                    client.send("chat", { conversationId: this.id, messages: changed });
                 }
             }
 
@@ -732,7 +738,9 @@ export class Room {
                     ...(every === undefined ? {} : { repeat: describeRepeat(every) }),
                     ...(by === undefined ? {} : { by }),
                     runs,
-                    ...(skipped === undefined ? {} : { skipped, skippedAt, skipReason }),
+                    ...(skipped === undefined
+                        ? {}
+                        : { skipped, skippedAt, skipReason: skipReason ?? STILL_QUEUED }),
                 })),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({
