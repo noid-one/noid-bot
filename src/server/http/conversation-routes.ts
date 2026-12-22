@@ -215,6 +215,35 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // What an artifact's page asks for through the viewer (`web/artifact-frame.js`).
+    if (third === "artifacts" && fourth !== undefined && parts[5] === undefined) {
+        const what = parts[4];
+
+        if (what === "state" && method === "GET") {
+            return json(response, 200, await app.artifactState(id, user, fourth));
+        }
+
+        if (what === "state" && method === "POST") {
+            const body = await readJson<{ ops?: unknown }>(request);
+
+            return json(response, 200, {
+                revision: await app.changeArtifactState(id, user, fourth, body.ops),
+            });
+        }
+
+        if (what === "errors" && method === "POST") {
+            await app.keepArtifactErrors(id, user, fourth, await readJson(request));
+
+            return json(response, 200, { ok: true });
+        }
+
+        if (what === "send" && method === "POST") {
+            await app.commands.sendFromArtifact(id, user, fourth, await readJson(request));
+
+            return json(response, 200, { ok: true });
+        }
+    }
+
     if (third === "schedules" && fourth === undefined && method === "POST") {
         return json(response, 200, await app.commands.schedule(id, user, await readJson(request)));
     }

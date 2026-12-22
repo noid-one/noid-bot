@@ -127,6 +127,13 @@ import { BASE_THEME, Themes } from "./themes.ts";
 import { THEME_ID } from "./themes/format.ts";
 import { measureModelStreams } from "./timing.ts";
 import { CacheKeeper } from "./cache-keeper.ts";
+import {
+    ArtifactStateDoc,
+    changeState,
+    htmlArtifact,
+    keepErrors,
+    stateOps,
+} from "./artifact-state.ts";
 import { Providers } from "./providers.ts";
 import { PushStore } from "./push.ts";
 import { type ExtensionInfo, ExtensionLoader, linkTypes, prepareDropInFolder } from "./reload.ts";
@@ -824,6 +831,7 @@ export class PocketApp {
             requesterOf: (conversationId) => this.attribution.requesterOf(conversationId),
             notice: (level, message, conversationId) => this.notice(level, message, conversationId),
             heldBack: (conversationId) => this.spend.heldBack(conversationId),
+            showArtifact: (conversationId, artifact) => this.showArtifact(conversationId, artifact),
             onLimitsChanged: (listener) => this.spend.onLimitsChanged(listener),
             onHost: (conversationId) => this.onHost(conversationId),
             botOf: (conversationId) => this.bots.of(conversationId),
@@ -1601,6 +1609,18 @@ export class PocketApp {
 
             if (reaches) {
                 client.send("notice", { level, message });
+            }
+        }
+    }
+
+    /** Show an artifact beside the chat, in the tabs on that conversation wide enough for it (`web/artifact-panel.js`). */
+    showArtifact(conversationId: ConversationId, artifact: string): void {
+        for (const client of this.#clients) {
+            if (
+                client.conversationId === conversationId &&
+                this.canSee(client.user, conversationId)
+            ) {
+                client.send("artifact-open", { conversationId, id: artifact });
             }
         }
     }
@@ -2973,6 +2993,54 @@ export class PocketApp {
                 this.#sendBoard(client, this.subagents(user));
             }
         }
+    }
+
+    /** An artifact's page state (`artifact-state.ts`), and its revision. */
+    async artifactState(id: ConversationId, user: User, artifact: string) {
+        this.requireSee(user, id);
+        const items = (await this.harness.snapshot(ArtifactsDoc, id, context))?.items;
+
+        htmlArtifact(items as Record<string, ArtifactMeta> | undefined, artifact);
+
+        return (
+            (await this.harness.snapshot(ArtifactStateDoc, id, artifact, context)) ?? {
+                value: {},
+                revision: 0,
+            }
+        );
+    }
+
+    /** Change an artifact's page state, as someone using the page did. Returns its new revision. */
+    async changeArtifactState(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        ops: unknown,
+    ): Promise<number> {
+        this.requireSee(user, id);
+        this.requireSteer(user);
+        const changes = stateOps(ops);
+
+        return this.harness.commit((tx) => changeState(tx, id, artifact, changes), context);
+    }
+
+    /** Keep what went wrong in an artifact's page where someone opened it: Pi hears of it, and the viewer shows it. */
+    async keepArtifactErrors(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        given: { version?: unknown; texts?: unknown },
+    ): Promise<void> {
+        this.requireSee(user, id);
+        this.requireSteer(user);
+        const texts = Array.isArray(given.texts)
+            ? given.texts.filter((text): text is string => typeof text === "string").slice(0, 20)
+            : [];
+
+        await this.harness.commit(
+            (tx) => keepErrors(tx, id, artifact, Number(given.version), texts),
+            context,
+        );
     }
 
     async artifactBody(id: ConversationId, artifact: string, version: number | undefined) {

@@ -6,7 +6,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, LiveDoc, type TaskGraphNode } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
-import { projectEntry } from "./projection.ts";
+import { ARTIFACT_SEND_ENTRY } from "./entry-format.ts";
+import { entryText, projectEntry } from "./projection.ts";
 import { FollowsDoc, RepoWatchesDoc, ScheduleDoc, SubagentsDoc, WatchDoc } from "./docs.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
@@ -374,18 +375,17 @@ async function lastPrompt(app: PocketApp, id: ConversationId): Promise<BoardProm
                 break;
             }
 
-            if (entry.kind !== "pi.user") {
+            if (entry.kind !== "pi.user" && entry.kind !== ARTIFACT_SEND_ENTRY) {
                 continue;
             }
 
             const shown = projectEntry(entry);
 
             if (shown?.kind === "user") {
+                const text = shown.page === undefined ? shown.text : entryText(shown);
+
                 prompt = {
-                    text:
-                        shown.text.length > PROMPT_CHARS
-                            ? `${shown.text.slice(0, PROMPT_CHARS - 1)}…`
-                            : shown.text,
+                    text: text.length > PROMPT_CHARS ? `${text.slice(0, PROMPT_CHARS - 1)}…` : text,
                     ...(shown.from === undefined ? {} : { from: shown.from }),
                     ...(shown.at === undefined ? {} : { at: shown.at }),
                 };

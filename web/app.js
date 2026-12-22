@@ -1,4 +1,5 @@
 // Pi Pocket web app. No build step: edit a file under web/ and every open browser reloads.
+import { ArtifactPanel, artifactShown } from "./artifact-panel.js";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { folderColor } from "./avatar.js";
@@ -469,15 +470,16 @@ function App() {
     const browsing =
         inConversation && !placed && state.browserOpen && browserAvailable() && !state.missing;
     const filing = !placed && filesShown(state);
-    const people = !placed && !browsing && !filing && peopleDocked(state);
+    const viewing = !placed && !browsing && !filing && artifactShown(state) !== null;
+    const people = !placed && !browsing && !filing && !viewing && peopleDocked(state);
     const peeking = !placed && peeksWanted(state);
     const tiles = peeking ? peekTiles(state) : [];
     // The column takes the place beside the conversation when Browser and People leave it free; otherwise a strip,
     // which only shows when there are tiles.
-    const peekColumn = peeking && PEEK_WIDE.matches && !browsing && !filing && !people;
+    const peekColumn = peeking && PEEK_WIDE.matches && !browsing && !filing && !viewing && !people;
 
     return html`<div
-        class=${`layout ${inConversation || placed ? "" : "home"} ${browsing ? "browsing" : ""} ${browsing && state.browserPage ? "browser-page" : ""} ${filing ? "filing" : ""}`}
+        class=${`layout ${inConversation || placed ? "" : "home"} ${browsing ? "browsing" : ""} ${browsing && state.browserPage ? "browser-page" : ""} ${filing ? "filing" : ""} ${viewing ? "viewing" : ""}`}
         data-part="app"
     >
         <aside class="sidebar window" data-part="sidebar">
@@ -523,7 +525,7 @@ function App() {
             html`<${PeekHost}
                 shown=${peekColumn}
                 tiles=${tiles}
-                replaced=${browsing || filing || people}
+                replaced=${browsing || filing || viewing || people}
             />`
         }
         <${PanelHost}
@@ -532,7 +534,8 @@ function App() {
             panel=${BrowserPanel}
         />
         <${PanelHost} key=${`files:${state.conversationId}`} shown=${filing} panel=${FilesPanel} />
-        ${inConversation && html`<${PeopleHost} shown=${people} replaced=${browsing || filing} />`}
+        ${viewing && html`<${ArtifactPanel} />`}
+        ${inConversation && html`<${PeopleHost} shown=${people} replaced=${browsing || filing || viewing} />`}
         <${Drawer} />
         ${state.settings && html`<${Settings} />`}
         <${Sheets} />
@@ -555,10 +558,11 @@ function focusWindow(event) {
         return;
     }
 
-    // By the window's part name, as themes know it: `sidebar`, `peeks`, `people-panel`, `browser-panel`, `files-panel`.
+    // By the window's part name, as themes know it: `sidebar`, `peeks`, `people-panel`, `browser-panel`, `files-panel`,
+    // `artifact-panel`.
     const name =
-        ["sidebar", "peeks", "people-panel", "browser-panel", "files-panel"].find((each) =>
-            win.matches(`[data-part~="${each}"]`),
+        ["sidebar", "peeks", "people-panel", "browser-panel", "files-panel", "artifact-panel"].find(
+            (each) => win.matches(`[data-part~="${each}"]`),
         ) ?? "pane";
 
     if (document.documentElement.dataset.focus !== name) {

@@ -194,12 +194,16 @@ export type ArtifactVersion = {
     callId?: string;
     size: number;
     createdAt: number;
+    /** What went wrong in its page where people opened it, while it was the newest (`artifact-state.ts`). */
+    errors?: string[];
 };
 
 export type ArtifactMeta = {
     title: string;
     type: ArtifactType;
     versions: ArtifactVersion[];
+    /** The revision of its page's state (`ArtifactStateDoc`), once it has one: open pages fetch it when this moves. */
+    state?: number;
 };
 
 /** The artifacts of one conversation, newest version last. Bodies live in `ArtifactBodyDoc`. */

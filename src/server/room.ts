@@ -47,7 +47,13 @@ import {
     TurnsDoc,
     WatchDoc,
 } from "./docs.ts";
-import { COMMAND_ENTRY, SHELL_ENTRY } from "./entry-format.ts";
+import {
+    ARTIFACT_SEND_ENTRY,
+    type ArtifactSendData,
+    artifactSendLine,
+    COMMAND_ENTRY,
+    SHELL_ENTRY,
+} from "./entry-format.ts";
 import { agentInfo } from "./models.ts";
 import {
     type ClientBlock,
@@ -63,6 +69,7 @@ import {
     projectEntry,
     projectLive,
     projectStats,
+    snippet,
     turnStart,
 } from "./projection.ts";
 import { describeRepeat } from "./when.ts";
@@ -215,7 +222,13 @@ export function reportingOf(
  * What a waiting message says: its own text, which comes first, not the files it mentions (text parts after it) or the
  * images it carries. A message of images alone says how many.
  */
-function queuedText(content: unknown): string {
+function queuedText(content: unknown, entry?: unknown): string {
+    const sent = entry as { kind?: unknown; data?: unknown } | undefined;
+
+    if (sent?.kind === ARTIFACT_SEND_ENTRY) {
+        return artifactSendLine(sent.data as ArtifactSendData);
+    }
+
     if (typeof content === "string") {
         return content;
     }
@@ -711,7 +724,11 @@ export class Room {
                     version: version.version,
                     size: version.size,
                     createdAt: version.createdAt,
+                    ...(version.errors === undefined
+                        ? {}
+                        : { errors: version.errors.map((error) => snippet(error, 300)) }),
                 })),
+                ...(meta.state === undefined ? {} : { state: meta.state }),
             })),
             subagents: Object.entries(this.subagents).map(([name, record]) =>
                 subagentView(
@@ -761,7 +778,7 @@ export class Room {
                 key: item.key,
                 mode: item.mode,
                 ...(item.by === undefined ? {} : { by: item.by }),
-                text: cutQueued(queuedText(item.content)),
+                text: cutQueued(queuedText(item.content, item.entry)),
             })),
             // The branch is read from the repository each time, so one Pi or a person switched to shows on the next update.
             branch: this.#readHead(),
@@ -972,7 +989,7 @@ export class Room {
             let queued = this.#queued.get(id);
 
             if (queued === undefined) {
-                const text = queuedText(item.content);
+                const text = queuedText(item.content, item.entry);
 
                 queued = { text: cutQueued(text), reports: reportNames(text) };
                 this.#queued.set(id, queued);

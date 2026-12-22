@@ -136,6 +136,8 @@ export const store = {
         /** The session's browser page as the server last told: address, title, loading, size (`browser.js`). */
         browser: null,
         /** The Browser panel shows; kept per tab, so the reload after a live edit keeps it. */
+        /** The artifact open beside the chat (`artifact-panel.js`): its conversation, id, and version unless the newest. */
+        artifactOpen: JSON.parse(sessionStorage.getItem("noid.artifact") ?? "null"),
         browserOpen: sessionStorage.getItem("pocket.browser") === "1",
         /** noid: the Browser in the conversation's place on wide screens, not a panel beside it (this tab). */
         browserPage: sessionStorage.getItem("noid.browser-page") === "1",
@@ -1517,6 +1519,9 @@ const handlers = {
         store.set({ notes: { text: data.text, rev: data.rev, by: data.by, at: data.at } }),
     browser: (data) =>
         data.conversationId === store.state.conversationId && store.set({ browser: data }),
+    // Pi shows an artifact it published (`artifact-panel.js`).
+    "artifact-open": (data) =>
+        void import("./artifact-panel.js").then(({ showArtifact }) => showArtifact(data)),
     // Another session as its peek tile shows it (`peeks.js`): kept after it scrolls away, as the tile's last look.
     peek: (data) =>
         store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } })),
@@ -2411,12 +2416,14 @@ function sheetChange(sheet, state) {
     sessionStorage.setItem(PEOPLE_KEY, "1");
     sessionStorage.removeItem("pocket.browser");
     sessionStorage.removeItem("pocket.files");
+    sessionStorage.removeItem("noid.artifact");
 
     return {
         sheet: null,
         peopleOpen: true,
         browserOpen: false,
         filesOpen: false,
+        artifactOpen: null,
         peopleAsk: {
             tab: sheet.tab ?? null,
             highlight: sheet.highlight ?? null,

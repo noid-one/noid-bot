@@ -13,7 +13,7 @@ import { snippet } from "../projection.ts";
 import { SCHEDULED_PREFIX, SCHEDULES_EXTENSION, STILL_QUEUED } from "../schedules.ts";
 import { describeMoment, describeRepeat, WHEN_HELP } from "../when.ts";
 
-const GUIDE = `Messages that start with "${SCHEDULED_PREFIX.trim()}" were set up earlier, by a person or by you with the schedule tool, and arrive at their time. Nobody may be watching when one arrives: do the work, then end with a short summary that stands on its own. Each one is a single scheduled run: do its work now, and do not schedule it again. When a repeating one cannot do its job until the person does something only they can (a sign-in that ran out, a missing permission), and it was so the run before too, pause it with the reason instead of failing at every run, and say in your summary what they need to do.`;
+const GUIDE = `Messages that start with "${SCHEDULED_PREFIX.trim()}" were set up earlier, by a person or by you with the schedule tool, and arrive at their time. Nobody may be watching when one arrives: do the work, then end with a short summary that stands on its own. Each one is a single scheduled run: do its work now, and do not schedule it again. When a repeating one fails twice for what only the person can fix (a sign-in that ran out), pause it with the reason and tell them.`;
 
 export default function createSchedules(host: PocketHost) {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

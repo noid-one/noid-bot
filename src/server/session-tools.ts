@@ -41,7 +41,7 @@ import { originRepo, parseRepo, requirePush, sameRepo } from "./github.ts";
 import { indexed, modelsNamed, personNamed, sharePhrase, words } from "./model-names.ts";
 import { findModel } from "./models.ts";
 import { homePath } from "./paths.ts";
-import { type ClientEntry, projectEntry, snippet } from "./projection.ts";
+import { type ClientEntry, entryText, projectEntry, snippet } from "./projection.ts";
 import type { RepoWatchRequest, RepoWatchView } from "./repo-watches.ts";
 import { clientKey, requestFor } from "./requests.ts";
 import { describeMoment, describeRepeat } from "./when.ts";
@@ -852,7 +852,9 @@ export class SessionTools {
 
         for (const entry of projected) {
             if (entry.kind === "user") {
-                lines.push(`▸ ${entry.from ?? "Someone"}: ${clip(entry.text, LINE_CHARS)}`);
+                lines.push(
+                    `▸ ${entry.from ?? "Someone"}: ${clip(entry.page === undefined ? entry.text : entryText(entry), LINE_CHARS)}`,
+                );
             } else if (entry.kind === "assistant") {
                 for (const block of entry.blocks) {
                     if (block.type === "text" && block.text.trim() !== "") {

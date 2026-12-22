@@ -46,6 +46,7 @@ type Internal =
     | "onHost"
     | "botOf"
     | "isSubagent"
+    | "showArtifact"
     | "agentFiles";
 
 type PublicHost = Pick<PocketHost, keyof Host>;

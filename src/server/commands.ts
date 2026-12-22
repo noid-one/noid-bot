@@ -36,6 +36,8 @@ import {
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import {
+    type ArtifactMeta,
+    ArtifactsDoc,
     AuthorsDoc,
     ChatDoc,
     HeldDoc,
@@ -50,12 +52,15 @@ import {
     SubagentsDoc,
 } from "./docs.ts";
 import {
+    ARTIFACT_SEND_ENTRY,
+    artifactSendText,
     ATTACHMENTS_HEADING,
     FILE_BLOCK,
     FROM_PREFIX,
     NOTE_ENTRY,
     splitAttachments,
 } from "./entry-format.ts";
+import { htmlArtifact, sentJson } from "./artifact-state.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { homePath } from "./paths.ts";
 import { mentionedPaths, viewFile } from "./files.ts";
@@ -343,6 +348,12 @@ export async function followed<I, S>(
 
 /** How long a message waits for a Stop under way: a tool that ignores it must not keep the message for good. */
 const STOP_WAIT_MS = 30_000;
+/**
+ * How often a conversation's pages may send in a while: past any person's use, and an end to a page that sends by itself
+ * each time Pi answers with a new version of it (each round is a paid run).
+ */
+const PAGE_SENDS = 30;
+const PAGE_SENDS_MS = 10 * 60_000;
 
 export class Commands {
     readonly #app: PocketApp;
@@ -355,6 +366,9 @@ export class Commands {
      * says who dealt with the failure. A message left in the queue by a run that failed ends it, settling nothing.
      */
     readonly followTask: Task<Followed, { phase: "wait" }, null, object>;
+
+    /** When each conversation's artifacts' pages sent something lately. */
+    readonly #pageSends = new Map<ConversationId, number[]>();
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -808,18 +822,7 @@ export class Commands {
         },
     ): Promise<{ submissionId: SubmissionId; requestId: string }> {
         const app = this.#app;
-
-        app.requireSee(user, id);
-        await app.requireDriver(id, user);
-
-        // Noid with its session tools off takes nothing, from its person either: it would run without its rules, and
-        // be compacted without its own summary (`noid-compact.ts`). What else goes to it (reports, schedules, watches)
-        // waits meanwhile.
-        if (app.sessionTools.ownerOf(id) !== undefined && !app.sessionTools.available(user)) {
-            throw new HttpError(409, "Noid's session tools are turned off in Extensions.");
-        }
-
-        const conversation = await app.conversation(id);
+        const { conversation, model } = await this.#taking(id, user);
         const typed = request.text.trim();
         // `/skill:name request` sends the skill with the request; `/name arguments`, Pi's prompt template of that name.
         const text = typed.startsWith("/skill:")
@@ -832,18 +835,6 @@ export class Commands {
         if (text === "" && attachments.length === 0) {
             throw new HttpError(400, "Nothing to send");
         }
-
-        const agent = await app.agentState(id);
-        const model =
-            agent?.model === undefined
-                ? undefined
-                : app.models.getModel(agent.model.provider, agent.model.modelId);
-
-        if (model === undefined) {
-            throw new HttpError(409, "Pick a model for this conversation first.");
-        }
-
-        app.spend.check(user, id);
 
         const where = app.onHost(id)
             ? attachments.map((file) => file.path)
@@ -929,6 +920,100 @@ export class Commands {
         }
 
         return { submissionId: submission.id, requestId };
+    }
+
+    /** A conversation that takes a message from `user` now, and its model. Throws an HttpError that says why it does not. */
+    async #taking(id: ConversationId, user: User) {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        await app.requireDriver(id, user);
+
+        // Noid with its session tools off takes nothing, from its person either: it would run without its rules, and
+        // be compacted without its own summary (`noid-compact.ts`). What else goes to it (reports, schedules, watches)
+        // waits meanwhile.
+        if (app.sessionTools.ownerOf(id) !== undefined && !app.sessionTools.available(user)) {
+            throw new HttpError(409, "Noid's session tools are turned off in Extensions.");
+        }
+
+        const conversation = await app.conversation(id);
+        const agent = await app.agentState(id);
+        const model =
+            agent?.model === undefined
+                ? undefined
+                : app.models.getModel(agent.model.provider, agent.model.modelId);
+
+        if (model === undefined) {
+            throw new HttpError(409, "Pick a model for this conversation first.");
+        }
+
+        app.spend.check(user, id);
+
+        return { conversation, model };
+    }
+
+    /**
+     * What an artifact's page sent as `user` used it (`pi.send`): straight into the conversation, for Pi to answer, as
+     * Pi Roam's widgets do. Pi works for them on it, but they did not write it: it is stored as the page's
+     * (`ARTIFACT_SEND_ENTRY`), so no check takes its text for theirs.
+     */
+    async sendFromArtifact(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        request: { version?: unknown; json?: unknown; requestId?: unknown },
+    ): Promise<void> {
+        const app = this.#app;
+        const { conversation } = await this.#taking(id, user);
+        const meta = htmlArtifact(
+            (await app.harness.snapshot(ArtifactsDoc, id, context))?.items as
+                Record<string, ArtifactMeta> | undefined,
+            artifact,
+        );
+        const version = Number(request.version);
+
+        if (!meta.versions.some((each) => each.version === version)) {
+            throw new HttpError(404, "No such version");
+        }
+
+        const json = sentJson(request.json);
+        const now = Date.now();
+        const recent = (this.#pageSends.get(id) ?? []).filter((at) => now - at < PAGE_SENDS_MS);
+
+        if (recent.length >= PAGE_SENDS) {
+            throw new HttpError(429, "This session's pages sent too much: wait a few minutes.");
+        }
+
+        this.#pageSends.set(id, [...recent, now]);
+
+        const data = {
+            artifact,
+            title: meta.title,
+            version,
+            json,
+            by: user.id,
+            name: user.name,
+        };
+
+        // As a message (`submit`): one sent during a Stop goes in after it.
+        await this.stopped(id);
+
+        const submission = await conversation.submit(
+            {
+                type: "input",
+                content: this.messageText(user, artifactSendText(data)),
+                entry: { kind: ARTIFACT_SEND_ENTRY, data },
+                whenBusy: "followUp",
+                requestId: requestFor(
+                    user.id,
+                    `page-${artifact}-${clientKey(optionalText(request.requestId, "requestId") ?? "")}`,
+                ),
+            },
+            context,
+        );
+
+        await this.#touched(id, "");
+        this.#reportUnanswered(id, submission.wait(context));
     }
 
     /** When a subagent (`id`, its conversation) failed, if it is failed now (not stopped); undefined otherwise. */

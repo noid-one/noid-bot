@@ -49,6 +49,34 @@ export type CommandData = {
     clipped?: boolean;
 };
 
+/**
+ * The entry kind of what an artifact's page sent (`pi.send`), someone's use of it. Never `pi.user`: the page's script
+ * worded it, so nothing takes it for a person's own words (auto review, approvals).
+ */
+export const ARTIFACT_SEND_ENTRY = "pocket.artifact-send";
+
+/** What that entry holds: the page, the value as JSON, and who used it. */
+export type ArtifactSendData = {
+    artifact: string;
+    title: string;
+    version: number;
+    json: string;
+    by: string;
+    name: string;
+};
+
+/** What a page sent as Pi reads it. Neither the title nor the value can close the tag. */
+export function artifactSendText(sent: ArtifactSendData): string {
+    const attribute = (text: string) =>
+        text.replace(/[&"<>\s]/g, (each) => (/\s/.test(each) ? " " : `&#${each.charCodeAt(0)};`));
+
+    return `<artifact-send artifact="${sent.artifact}" title="${attribute(sent.title)}" version="${sent.version}">\n${sent.json.replaceAll("<", "\\u003c")}\n</artifact-send>`;
+}
+
+/** What a page sent as one line for people: a queued message, a peek, a search. */
+export const artifactSendLine = (sent: Pick<ArtifactSendData, "title" | "json">) =>
+    `${sent.title}: ${sent.json}`;
+
 /** What a command's entry holds. */
 export type ShellData = {
     command: string;

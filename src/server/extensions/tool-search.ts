@@ -22,6 +22,7 @@ import {
     wrapTool,
 } from "@earendil-works/pi-durable";
 import type { PocketHost } from "../host.ts";
+import { PAGE_GUIDE } from "./artifacts.ts";
 import { browserGuide } from "./browser.ts";
 
 /** A conversation's agent, as a tool call sees it. */
@@ -40,6 +41,10 @@ const DEFERRED: Record<
     { use: string; note?: (host: PocketHost, id: ConversationId) => string }
 > = {
     browser: { use: "open and test web pages in a real browser", note: browserGuide },
+    artifact_state: {
+        use: "pages that talk to this chat; their state and errors",
+        note: () => PAGE_GUIDE,
+    },
     schedule: { use: "send yourself a message later" },
     watch_pr: { use: "watch a pull request's checks" },
 };

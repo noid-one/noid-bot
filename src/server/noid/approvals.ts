@@ -29,6 +29,7 @@ import {
     ToolTask,
 } from "@earendil-works/pi-durable";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { ARTIFACT_SEND_ENTRY } from "../entry-format.ts";
 import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
 import { HttpError } from "../errors.ts";
@@ -434,6 +435,11 @@ export async function runSoFar(
         const message = entry.model?.[0] as
             | { toolName?: unknown; toolCallId?: unknown; isError?: unknown; content?: unknown }
             | undefined;
+
+        // What a page's script sent as someone used it: not their words, whoever it was.
+        if (entry.kind === ARTIFACT_SEND_ENTRY) {
+            return { byOwner: false, outside: true, opened };
+        }
 
         if (entry.kind === "pi.user") {
             return {

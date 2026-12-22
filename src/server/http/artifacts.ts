@@ -2,11 +2,14 @@
  * `/a/:conversation/:artifact/:version`: an artifact as its own page, in a sandbox with no way into the app. `/a/frame`:
  * the page that runs HTML from a reply, once someone taps Run, in the same sandbox.
  */
+import { readFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
+import { join } from "node:path";
 import { marked } from "marked";
 import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
 import { HttpError } from "../errors.ts";
+import { WEB } from "./assets.ts";
 import { conversationId, escapeHtml, send } from "./io.ts";
 
 /** Artifacts get an opaque origin even when opened in their own tab: no cookies, no access to the app. */
@@ -108,6 +111,16 @@ export const RUN_FRAME = `<!doctype html><html><head><meta charset="utf-8"><meta
 })();
 </script></body></html>`;
 
+/**
+ * An HTML artifact with the bridge (`web/artifact-bridge.js`: `pi.send`, `pi.state`, its errors) before its own scripts:
+ * after a leading doctype, as one before it would put the page in quirks mode. The stored HTML is unchanged.
+ */
+export function withBridge(page: string, bridge: string): string {
+    const at = /^(?:\s|<!--[\s\S]*?-->)*<!doctype\s+html\b[^>]*>/i.exec(page)?.[0].length ?? 0;
+
+    return `${page.slice(0, at)}<script>${bridge}</script>${page.slice(at)}`;
+}
+
 export async function artifact(
     app: PocketApp,
     response: ServerResponse,
@@ -157,5 +170,13 @@ export async function artifact(
         return send(response, 200, html, "text/html; charset=utf-8", headers);
     }
 
-    return send(response, 200, found.content, "text/html; charset=utf-8", headers);
+    const bridge = await readFile(join(WEB, "artifact-bridge.js"), "utf8");
+
+    return send(
+        response,
+        200,
+        withBridge(found.content, bridge),
+        "text/html; charset=utf-8",
+        headers,
+    );
 }

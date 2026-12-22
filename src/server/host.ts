@@ -313,6 +313,8 @@ export interface PocketHost {
      * spend limit its session or whoever pays there reached. Undefined when it may.
      */
     heldBack(conversationId: ConversationId): string | undefined;
+    /** noid: show an artifact beside the chat, in the tabs on its conversation that have the room. */
+    showArtifact(conversationId: ConversationId, artifact: string): void;
     /** Call `listener` whenever the owner changes a spend limit; returns how to stop. */
     onLimitsChanged(listener: () => void): () => void;
     /** noid: whether a conversation's folder is on this machine (no environment claims it). */
