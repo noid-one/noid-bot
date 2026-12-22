@@ -334,32 +334,32 @@ function clock(at) {
  * A person's message: a filled row with a prompt mark, the accent's for your own and the author's color for someone
  * else's, then who sent it and when, and what they wrote.
  */
-/** What someone sent from an artifact's page (`pi.send`): theirs, by the page, with the value it sent. */
+/** What someone sent from an artifact's page (`pi.send`): theirs, by the page, which it names, with the value it sent. */
 function ArtifactSend({ entry }) {
     const { page, text } = entry;
-    const mine = page.by === store.state.me?.id;
     const value = JSON.parse(text);
 
     return html`<div class="user-row" data-part="prompt-row" id=${`entry-${entry.id}`}>
-        <div class="prompt" data-part="prompt" data-from="artifact">
+        <div
+            class="prompt artifact-sent"
+            data-part="prompt"
+            data-from=${page.by === store.state.me?.id ? "me" : "person"}
+        >
             <span class="prompt-head" data-part="prompt-head">
-                <span
-                    class="prompt-avatar"
-                    data-part="author-mark"
-                    style=${`--who:${mine ? "var(--accent)" : personColor(page.by)}`}
-                    aria-hidden="true"
-                    >${initials(entry.from)}</span
-                >
+                <span class="prompt-face" aria-hidden="true"
+                    ><${Avatar} person=${{ id: page.by, name: entry.from }} size=${22}
+                /></span>
                 <b class="prompt-author" data-part="prompt-author">${entry.from}</b>
                 ${entry.at && html`<span class="prompt-time">${clock(entry.at)}</span>`}
-                <span class="prompt-time">
-                    · from
-                    <button class="link" onClick=${() => openArtifact(page.id, page.version)}>
-                        ${page.title}</button
-                    >${" "}v${page.version}
-                </span>
             </span>
-            <div class="prompt-body artifact-sent" data-part="prompt-text">
+            <div class="prompt-body" data-part="prompt-text">
+                <button
+                    class="chip"
+                    title="Sent from this page"
+                    onClick=${() => openArtifact(page.id, page.version)}
+                >
+                    <${Icon} name="file" size=${13} /> ${page.title} · v${page.version}
+                </button>
                 <pre>${typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
             </div>
         </div>

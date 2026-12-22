@@ -351,7 +351,7 @@ test("a tap in a page beside the chat sends to it, and Pi's answer comes there",
     await until(
         () =>
             inPage<boolean>(`
-                const row = document.querySelector('.prompt[data-from="artifact"]');
+                const row = document.querySelector('.prompt.artifact-sent');
 
                 return JSON.stringify(/Seats/.test(row?.textContent) && /12A/.test(row?.textContent)
                     && /echo: .*12A/s.test(document.querySelector(".reply:last-of-type, .reply")?.parentElement?.textContent));
