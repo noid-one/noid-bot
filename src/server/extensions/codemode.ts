@@ -330,6 +330,10 @@ export default function createCodemode(_host: PocketHost) {
                         // The script gets text; a nested call's details stay with it.
                         details: async () => {},
                     };
+
+                    // The hooks above can take seconds (auto review): the script may have ended meanwhile (ccc2fdd7).
+                    scope.abortSignal?.throwIfAborted();
+
                     const returned = await tool.execute(callArgs, toolApi, scope);
 
                     if (parked(returned)) {
