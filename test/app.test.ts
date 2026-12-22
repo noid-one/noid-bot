@@ -5,6 +5,7 @@ import {
     context,
     fakeTab,
     lastText,
+    modelTexts,
     openApp,
     owner as ownerOf,
     root,
@@ -27,8 +28,9 @@ import {
     fauxThinking,
     fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import type { ConversationId, Storage } from "@earendil-works/pi-durable";
+import { type ConversationId, InboxDoc, type Storage } from "@earendil-works/pi-durable";
 import type { Attachment } from "../src/server/commands.ts";
+import { HeldDoc } from "../src/server/docs.ts";
 import createArtifacts from "../src/server/extensions/artifacts.ts";
 import type { PocketHost } from "../src/server/host.ts";
 
@@ -968,6 +970,49 @@ test("a tab gets the queue when it changes, not with each update of a turn, and 
         app.detach(tab.client);
         app.detach(late.client);
     }
+});
+
+test("a message sent while Stop still winds the run down is answered once the run stopped", async () => {
+    const id = await newSession();
+
+    await app.commands.submit(id, owner(), { text: "stream a long answer", requestId: "sw-1" });
+    await until(() => app.isBusy(id), "the run to start");
+    await app.commands.abort(id, owner());
+
+    // Sent at once after Stop, before the stopped run ends: no Stop holds it, so it must not wait in the queue.
+    for (const [mode, text] of [
+        ["followUp", "sent after the stop"],
+        ["steer", "steered after the stop"],
+    ] as const) {
+        await app.commands.submit(id, owner(), { text, mode, requestId: `sw-${mode}` });
+    }
+
+    await until(
+        async () => /echo: steered after the stop/.test((await modelTexts(app, id)).join("\n")),
+        "the messages sent after the stop to be answered",
+    );
+    await until(() => !app.isBusy(id), "their run to end");
+    const texts = (await modelTexts(app, id)).join("\n");
+
+    assert.equal(texts.match(/echo: sent after the stop/g)?.length, 1);
+    assert.equal((await app.harness.snapshot(InboxDoc, id, context))!.items.length, 0);
+    assert.deepEqual((await app.harness.snapshot(HeldDoc, id, context))?.items ?? [], []);
+});
+
+test("a message sent in the same moment as Stop is answered after it, not withdrawn by it", async () => {
+    const id = await newSession();
+
+    await app.commands.submit(id, owner(), { text: "stream a long answer", requestId: "sm-1" });
+    await until(() => app.isBusy(id), "the run to start");
+
+    const [, sent] = await Promise.all([
+        app.commands.abort(id, owner()),
+        app.commands.submit(id, owner(), { text: "sent with the stop", requestId: "sm-2" }),
+    ]);
+    const record = await (await app.harness.submission(sent.submissionId, context))!.wait(context);
+
+    assert.equal(record.status, "done");
+    assert.match((await modelTexts(app, id)).join("\n"), /echo: sent with the stop/);
 });
 
 test("a tab of protocol 3 gets the answer being written as what changed, an older tab whole", async () => {

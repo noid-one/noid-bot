@@ -274,6 +274,7 @@ export class Schedules {
         const provider = goesOut ? await this.#providerOf(conversationId) : undefined;
 
         if (goesOut && !alreadySent) {
+            await this.#app.commands.stopped(conversationId);
             await conversation.submit(
                 { type: "input", content: schedule.content, whenBusy: "followUp", requestId },
                 context,

@@ -341,8 +341,13 @@ export async function followed<I, S>(
     }
 }
 
+/** How long a message waits for a Stop under way: a tool that ignores it must not keep the message for good. */
+const STOP_WAIT_MS = 30_000;
+
 export class Commands {
     readonly #app: PocketApp;
+    /** The Stops of each session that have not ended its run yet (`stopRun`). */
+    readonly #stops = new Map<ConversationId, Set<Promise<void>>>();
     /**
      * Follows a person's message to a failed subagent to its end and settles the failure by it (`settle`): a task of the
      * parent's, beside its work, so a restart before the run ends still settles it, as the subagent's reports do Pi's
@@ -881,6 +886,10 @@ export class Commands {
         // A failed subagent's failure as the person writes to it: what their message comes to settles it.
         const failure = await this.#failureOf(id);
 
+        // A message sent while a Stop still ends the run goes in after it: into a run being stopped, it is withdrawn with
+        // it, or waits in the queue of a session nothing runs in (Pi Pocket 2bb86a03).
+        await this.stopped(id);
+
         let submitContext = context;
 
         // Human extension starts acquire a short policy lease after preparation. Its context checks policy again
@@ -1358,18 +1367,18 @@ export class Commands {
 
         app.requireSee(user, id);
         app.requireSteer(user);
-        const conversation = await app.conversation(id);
         const busy = app.isBusy(id);
         // People's waiting messages are held, before the stop can withdraw them: they wait until someone sends them
         // (Pi Pocket 53f1a942). noid: Noid's chat is a session like the others, with the same message box, so there too.
-        const held = await this.#hold(id);
+        const { held, ended } = await this.stopRun(id, async () => {
+            // Subagents' reports go: a person meant the work stopped.
+            await this.#discardReports(id);
+            await this.#stoppedByPerson(id);
+        });
 
-        // Subagents' reports go: a person meant the work stopped.
-        await this.#discardReports(id);
-        await this.#stoppedByPerson(id);
-        void conversation
-            .abort(context)
-            .catch((error: unknown) => app.notice("error", `Abort failed: ${describe(error)}`, id));
+        void ended.catch((error: unknown) =>
+            app.notice("error", `Abort failed: ${describe(error)}`, id),
+        );
 
         if (busy || held > 0) {
             await app.collab.activity(
@@ -1379,6 +1388,70 @@ export class Commands {
                     ? "stopped the run"
                     : `stopped the run; ${held} queued ${held === 1 ? "message waits" : "messages wait"} to be sent`,
             );
+        }
+    }
+
+    /**
+     * End the run of `id`, holding its queued messages first so the stop does not withdraw them. `before` runs between
+     * the two. `held` is how many were held; `ended` settles once the run has ended. Until then, `stopped` waits.
+     */
+    async stopRun(
+        id: ConversationId,
+        before?: () => Promise<void>,
+    ): Promise<{ held: number; ended: Promise<void> }> {
+        const stops = this.#stops.get(id) ?? new Set<Promise<void>>();
+        let over!: () => void;
+        const stopping = new Promise<void>((resolve) => {
+            over = resolve;
+        });
+
+        const end = () => {
+            over();
+            stops.delete(stopping);
+
+            if (stops.size === 0) {
+                this.#stops.delete(id);
+            }
+        };
+
+        stops.add(stopping);
+        this.#stops.set(id, stops);
+
+        try {
+            const conversation = await this.#app.conversation(id);
+            const held = await this.#hold(id);
+
+            await before?.();
+
+            return { held, ended: conversation.abort(context).finally(end) };
+        } catch (error) {
+            end();
+
+            throw error;
+        }
+    }
+
+    /** Until every Stop under way in `id` has ended its run, or for `STOP_WAIT_MS` when one does not end. */
+    async stopped(id: ConversationId): Promise<void> {
+        const giveUp = Date.now() + STOP_WAIT_MS;
+
+        for (;;) {
+            const stops = this.#stops.get(id);
+            const left = giveUp - Date.now();
+
+            if (stops === undefined || left <= 0) {
+                return;
+            }
+
+            let timer: NodeJS.Timeout | undefined;
+
+            await Promise.race([
+                Promise.all(stops),
+                new Promise<void>((resolve) => {
+                    timer = setTimeout(resolve, left);
+                }),
+            ]);
+            clearTimeout(timer);
         }
     }
 
@@ -1512,6 +1585,7 @@ export class Commands {
         }
 
         app.spend.check(user, id);
+        await this.stopped(id);
         const conversation = await app.conversation(id);
         const held = (await app.harness.snapshot(HeldDoc, id, context))?.items ?? [];
         let sent = 0;
