@@ -5,7 +5,7 @@
  * stopped after a while with nothing to do. Its home is a named volume, so files and logins outlive the container, and
  * so is Homebrew's prefix (/home/linuxbrew, the only one its bottles install into), so formulae outlive it too.
  */
-import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import { awaitWithContext, BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
     err,
     ExecutionError,
@@ -316,16 +316,29 @@ export class Computer {
                     }
 
                     return async (...args: unknown[]) => {
+                        // Every ExecutionEnv method takes its context last. Starting the computer (building its image)
+                        // can take minutes: a Stop ends this wait, and the start goes on for the next call.
+                        const context = args.at(-1) as Context | undefined;
+                        const made = this.#make(folder);
+
                         try {
-                            await this.#make(folder);
+                            await (context === undefined ? made : awaitWithContext(made, context));
                         } catch (error) {
+                            const aborted = context?.abortSignal?.aborted === true;
                             // As every ExecutionEnv method: an expected failure is a result, not a throw.
                             const message = `Could not make ${folder} on the shared computer: ${toError(error).message}`;
 
                             return err(
                                 key === "exec"
-                                    ? new ExecutionError("spawn_error", message)
-                                    : new FileError("unknown", message, folder),
+                                    ? new ExecutionError(
+                                          aborted ? "aborted" : "spawn_error",
+                                          message,
+                                      )
+                                    : new FileError(
+                                          aborted ? "aborted" : "unknown",
+                                          message,
+                                          folder,
+                                      ),
                             );
                         }
 
