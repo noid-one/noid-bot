@@ -10,6 +10,7 @@ import {
     owner,
     root,
     scriptedModel,
+    until,
     work,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
@@ -19,6 +20,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { HeldDoc } from "../src/server/docs.ts";
 import { MAX_SIMILAR } from "../src/server/noid/repeat-guard.ts";
 
 /** How far a model goes round before it gives up by itself: past every limit the guard has. */
@@ -336,4 +338,25 @@ test("a stopped bot's next run starts over: the stop is that run's alone", async
     assert.equal(count, GIVES_UP, "every read of the next run ran");
     assert.equal(refused, 1, "only the first run's call was refused");
     assert.doesNotMatch(last, /Stopped/);
+});
+
+test("a message queued while a stuck run is stopped is held, as at a person's Stop, not lost", async () => {
+    const id = await hostBot("Queued");
+    const { submissionId } = await app.commands.submit(id, owner(app), {
+        text: "loop failing",
+        requestId: crypto.randomUUID(),
+    });
+
+    await until(() => requests.at(-1) === "failing:1", "the loop to begin");
+    await app.commands.submit(id, owner(app), {
+        text: "and then this",
+        requestId: crypto.randomUUID(),
+    });
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+    await app.harness.waitForIdle(context);
+
+    const held = (await app.harness.snapshot(HeldDoc, id, context))?.items ?? [];
+
+    assert.equal(held.length, 1);
+    assert.match(JSON.stringify(held[0]!.content), /and then this/);
 });

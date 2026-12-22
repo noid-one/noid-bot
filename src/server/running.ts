@@ -6,7 +6,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, LiveDoc, type TaskGraphNode } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
-import { projectEntry } from "./projection.ts";
+import { ARTIFACT_SEND_ENTRY } from "./entry-format.ts";
+import { entryText, projectEntry } from "./projection.ts";
 import { FollowsDoc, RepoWatchesDoc, ScheduleDoc, SubagentsDoc, WatchDoc } from "./docs.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
@@ -78,7 +79,7 @@ export type BoardSchedule = {
     requestedBy?: string;
     createdAt: number;
     runs: number;
-    /** How many times it sent nothing: its last message still waited in the queue, or a spend limit (`schedules.ts`). */
+    /** How many times it sent nothing: its last message still waited in the queue, or a spend limit (schedules.ts). */
     skipped?: number;
     /** The next times it goes out, the first being `next`: up to `UPCOMING`, within `UPCOMING_MS`. */
     upcoming: number[];
@@ -374,18 +375,17 @@ async function lastPrompt(app: PocketApp, id: ConversationId): Promise<BoardProm
                 break;
             }
 
-            if (entry.kind !== "pi.user") {
+            if (entry.kind !== "pi.user" && entry.kind !== ARTIFACT_SEND_ENTRY) {
                 continue;
             }
 
             const shown = projectEntry(entry);
 
             if (shown?.kind === "user") {
+                const text = shown.page === undefined ? shown.text : entryText(shown);
+
                 prompt = {
-                    text:
-                        shown.text.length > PROMPT_CHARS
-                            ? `${shown.text.slice(0, PROMPT_CHARS - 1)}…`
-                            : shown.text,
+                    text: text.length > PROMPT_CHARS ? `${text.slice(0, PROMPT_CHARS - 1)}…` : text,
                     ...(shown.from === undefined ? {} : { from: shown.from }),
                     ...(shown.at === undefined ? {} : { at: shown.at }),
                 };
@@ -515,7 +515,12 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
 
         for (const schedule of await app.schedules.list(id)) {
             const waits = app.schedules.waits(id);
-            const held = waits ? "the session tools are off" : app.schedules.held(id, schedule);
+            const held: { why: string; skips?: true } | undefined = waits
+                ? { why: "the session tools are off" }
+                : (app.schedules.stopped(id, schedule) ??
+                  (schedule.paused === undefined
+                      ? undefined
+                      : { why: `paused: ${schedule.paused.reason}`, skips: true }));
 
             schedules.push({
                 id: schedule.id,
@@ -541,10 +546,8 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
                     schedule.every,
                     schedule.zone,
                 ),
-                ...(held === undefined ? {} : { held }),
-                ...(held !== undefined && !waits && app.schedules.heldSkips(id, schedule)
-                    ? { skips: true as const }
-                    : {}),
+                ...(held === undefined ? {} : { held: held.why }),
+                ...(held?.skips === true ? { skips: true as const } : {}),
                 ...(waits ? { waits: true as const } : {}),
                 ...(meta.bot === undefined ? {} : { bot: true as const }),
             });

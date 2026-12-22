@@ -108,7 +108,7 @@ test("a new conversation is offered tool_search, not the tools that wait, and th
     assert.ok(offered.includes("tool_search"));
     assert.ok(offered.includes("artifact"), "tools in common use are offered");
 
-    for (const name of ["browser", "schedule", "watch_pr"]) {
+    for (const name of ["artifact_state", "browser", "schedule", "watch_pr"]) {
         assert.ok(!offered.includes(name), `${name} waits`);
         assert.ok(waiting.includes(name), `${name} can be loaded`);
     }

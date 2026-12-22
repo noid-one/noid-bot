@@ -154,6 +154,16 @@ test("arguments Claude encodes as JSON text inside the object are read by the to
             },
         ],
         ["wraps", { type: "object", properties: { arguments: { type: "string" } } }],
+        [
+            "either",
+            {
+                type: "object",
+                properties: {
+                    value: { type: ["string", "object"] },
+                    list: { anyOf: [{ type: "string" }, { type: "array" }] },
+                },
+            },
+        ],
     ]);
     const answer = answerOf(
         {
@@ -167,6 +177,8 @@ test("arguments Claude encodes as JSON text inside the object are read by the to
                     // A string the schema wants stays a string, JSON or not.
                     { name: "write", arguments: { path: "a.json", content: '{"a":1}' } },
                     { name: "wraps", arguments: { arguments: '{"x":1}' } },
+                    // A schema that takes a string as well takes the text as it is: nothing to refuse.
+                    { name: "either", arguments: { value: '{"a":1}', list: "[1]" } },
                     // Text that is no JSON is left for the validator to refuse, so the model hears why.
                     { name: "ask", arguments: { questions: "[not json" } },
                 ],
@@ -182,6 +194,7 @@ test("arguments Claude encodes as JSON text inside the object are read by the to
             { command: "ls -la" },
             { path: "a.json", content: '{"a":1}' },
             { arguments: '{"x":1}' },
+            { value: '{"a":1}', list: "[1]" },
             { questions: "[not json" },
         ],
     );

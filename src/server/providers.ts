@@ -28,6 +28,12 @@ const CHECK_MS = 20_000;
 const REFUSED =
     /invalid_grant|invalid_token|invalid_client|unauthorized_client|revoked|expired|reauth|sign in again|log ?in again|\b40[01]\b/i;
 
+/**
+ * Sign-ins that use Pi's own OAuth client, which the provider approved for Pi alone: "Forks and other apps must register
+ * their own client" (pi-coding-agent's `client-identity.ts`). Not listed, and refused (Pi Pocket eca0978f).
+ */
+const PI_ONLY = new Set(["google-ai-ultra"]);
+
 /** What a failed run says when its provider's sign-in could not be renewed (pi-ai's `ModelsError`), and whose. */
 const RENEWAL_FAILED = /OAuth (?:refresh|auth derivation) failed for ([\w.-]+)/;
 
@@ -237,36 +243,47 @@ export class Providers {
     list(owner = false) {
         const models = this.#app.models;
 
-        return models.getProviders().map((provider) => {
-            const status = models.getProviderAuthStatus(provider.id);
-            const expired = this.#expired.get(provider.id);
-            const auth = (
-                provider as {
-                    auth?: { apiKey?: unknown; oauth?: { name?: string; loginLabel?: string } };
-                }
-            ).auth;
+        return models
+            .getProviders()
+            .filter(({ id }) => !PI_ONLY.has(id))
+            .map((provider) => {
+                const status = models.getProviderAuthStatus(provider.id);
+                const expired = this.#expired.get(provider.id);
+                const auth = (
+                    provider as {
+                        auth?: { apiKey?: unknown; oauth?: { name?: string; loginLabel?: string } };
+                    }
+                ).auth;
 
-            return {
-                id: provider.id,
-                name: provider.name,
-                configured: status.configured,
-                source: status.source ?? null,
-                label: status.label ?? null,
-                apiKey: auth?.apiKey !== undefined,
-                oauth:
-                    auth?.oauth === undefined
-                        ? null
-                        : (auth.oauth.loginLabel ?? auth.oauth.name ?? "Subscription"),
-                models: models.getModels(provider.id).length,
-                ...(expired === undefined
-                    ? {}
-                    : { needsSignIn: owner ? expired : "its provider would not renew it" }),
-            };
-        });
+                return {
+                    id: provider.id,
+                    name: provider.name,
+                    configured: status.configured,
+                    source: status.source ?? null,
+                    label: status.label ?? null,
+                    apiKey: auth?.apiKey !== undefined,
+                    oauth:
+                        auth?.oauth === undefined
+                            ? null
+                            : (auth.oauth.loginLabel ?? auth.oauth.name ?? "Subscription"),
+                    models: models.getModels(provider.id).length,
+                    ...(expired === undefined
+                        ? {}
+                        : { needsSignIn: owner ? expired : "its provider would not renew it" }),
+                };
+            });
     }
 
     startLogin(user: User, providerId: string, type: "api_key" | "oauth"): string {
         const app = this.#app;
+
+        if (PI_ONLY.has(providerId)) {
+            throw new HttpError(
+                400,
+                "Google approved this sign-in for Pi itself only. Use a Gemini API key.",
+            );
+        }
+
         const flow: AuthFlow = {
             id: randomUUID(),
             userId: user.id,

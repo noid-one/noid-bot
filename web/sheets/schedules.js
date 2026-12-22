@@ -105,6 +105,12 @@ export function SchedulesSheet() {
                                 ${schedule.repeat ? `${schedule.repeat} · next ${formatWhen(schedule.next)}` : formatWhen(schedule.next)} · set by ${setBy(schedule.by)}${archived ? " · session archived" : ""}
                             </div>
                             ${
+                                schedule.paused &&
+                                html`<div class="small warn" data-part="schedule-paused">
+                                    Paused since ${formatWhen(schedule.paused.at)}: ${schedule.paused.reason}
+                                </div>`
+                            }
+                            ${
                                 last !== undefined &&
                                 html`<div class=${`small schedule-run ${last.status}`}>
                                     Last run ${runLine(last)}
@@ -125,13 +131,23 @@ export function SchedulesSheet() {
                             ${
                                 schedule.skipped > 0 &&
                                 html`<div class="muted small" data-part="schedule-skipped">
-                                    Skipped ${schedule.skipped === 1 ? "once" : `${schedule.skipped} times`}, last ${formatWhen(schedule.skippedAt)}: ${schedule.skipReason ?? "its last message still waits in the queue"}
+                                    Skipped ${schedule.skipped === 1 ? "once" : `${schedule.skipped} times`}, last ${formatWhen(schedule.skippedAt)}: ${schedule.skipReason}
                                 </div>`
                             }
                         </div>
                         ${
                             steer &&
-                            html`<button
+                            html`${
+                                schedule.paused &&
+                                html`<button
+                                        class="button small"
+                                        onClick=${() =>
+                                            attempt(() => actions.resumeSchedule(schedule.id))}
+                                    >
+                                        Resume
+                                    </button>`
+                            }
+                                <button
                                     class="button small ghost"
                                     onClick=${() => runNow(schedule.id)}
                                 >

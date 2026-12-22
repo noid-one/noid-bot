@@ -2,11 +2,14 @@
  * `/a/:conversation/:artifact/:version`: an artifact as its own page, in a sandbox with no way into the app. `/a/frame`:
  * the page that runs HTML from a reply, once someone taps Run, in the same sandbox.
  */
+import { readFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
+import { join } from "node:path";
 import { marked } from "marked";
 import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
 import { HttpError } from "../errors.ts";
+import { WEB } from "./assets.ts";
 import { conversationId, escapeHtml, send } from "./io.ts";
 
 /** Artifacts get an opaque origin even when opened in their own tab: no cookies, no access to the app. */
@@ -23,7 +26,7 @@ const MARKDOWN_STYLE =
     "@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#fafafa;--fg:#383a42;--text:#1f2329;--accent:#2e6fd8;--code:#f0f0f1}}" +
     "body{--line:color-mix(in srgb,var(--fg) 15%,var(--bg));font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:1.2rem;color:var(--fg);background:var(--bg)}" +
     "h1,h2,h3,strong{color:var(--text)}a{color:var(--accent)}pre{background:var(--code);border:1px solid var(--line);padding:.8rem;overflow:auto}code{font-family:ui-monospace,monospace;color:var(--text)}" +
-    "table{border-collapse:collapse}td,th{border:1px solid var(--line);padding:.3rem .5rem}" +
+    "body{overflow-wrap:break-word}table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}td,th{border:1px solid var(--line);padding:.3rem .5rem}" +
     "blockquote{border-left:2px solid color-mix(in srgb,var(--fg) 30%,var(--bg));margin-left:0;padding-left:.8rem;color:color-mix(in oklab,var(--fg) 70%,var(--bg))}img{max-width:100%}";
 
 const HEX = /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -108,6 +111,35 @@ export const RUN_FRAME = `<!doctype html><html><head><meta charset="utf-8"><meta
 })();
 </script></body></html>`;
 
+/**
+ * An HTML artifact with the bridge (`web/artifact-bridge.js`: `pi.send`, `pi.state`, its errors) before its own scripts:
+ * after a leading doctype, as one before it would put the page in quirks mode. The stored HTML is unchanged.
+ */
+export function withBridge(page: string, bridge: string): string {
+    const blank = /\s*/y;
+    let start = 0;
+
+    // Past what may stand before a doctype, comment by comment: one pattern for them all takes forever on many.
+    for (;;) {
+        blank.lastIndex = start;
+        start += blank.exec(page)![0].length;
+        const end = page.startsWith("<!--", start) ? page.indexOf("-->", start + 4) : -1;
+
+        if (end === -1) {
+            break;
+        }
+
+        start = end + 3;
+    }
+
+    const doctype = /<!doctype\s+html\b[^>]*>/iy;
+
+    doctype.lastIndex = start;
+    const at = doctype.test(page) ? doctype.lastIndex : 0;
+
+    return `${page.slice(0, at)}<script>${bridge}</script>${page.slice(at)}`;
+}
+
 export async function artifact(
     app: PocketApp,
     response: ServerResponse,
@@ -157,5 +189,13 @@ export async function artifact(
         return send(response, 200, html, "text/html; charset=utf-8", headers);
     }
 
-    return send(response, 200, found.content, "text/html; charset=utf-8", headers);
+    const bridge = await readFile(join(WEB, "artifact-bridge.js"), "utf8");
+
+    return send(
+        response,
+        200,
+        withBridge(found.content, bridge),
+        "text/html; charset=utf-8",
+        headers,
+    );
 }

@@ -7664,16 +7664,47 @@ div.group-head {
     text-overflow: ellipsis;
 }
 
-.viewer select {
+:is(.viewer, .artifact-panel) select {
     width: auto;
     padding: 0.3rem 0.4rem;
 }
 
-.viewer iframe {
+/* What a page sent, as it sent it: a long value scrolls in its own box. */
+.artifact-sent pre {
+    margin: 6px 0 0;
+    max-height: 14em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12.5px/1.5 var(--mono);
+}
+
+/* A drag of a pane's edge goes on over a page's frame, which would otherwise take the pointer. */
+:root.resizing iframe {
+    pointer-events: none;
+}
+
+.viewer-errors {
+    max-height: 30%;
+    overflow: auto;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--hair);
+}
+
+.viewer-errors pre {
+    margin: 6px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--err);
+}
+
+/* The ground under a page is the browser's own, dark in a dark app: a page made for the dark too writes light on it, and
+ * one that is not gets a white one from the browser. */
+:is(.viewer, .artifact-panel) iframe {
     flex: 1;
     border: 0;
     width: 100%;
-    background: #fff;
+    background: Canvas;
 }
 
 /* ─── Images ───────────────────────────────────────────────── */
@@ -12562,6 +12593,26 @@ textarea.notes {
     .files-resize {
         display: block;
     }
+}
+
+/* An artifact beside the conversation (`artifact-panel.js`), only where there is room: the Files tile's place and size. */
+@media (min-width: 1100px) {
+    .layout > .artifact-panel {
+        flex: 0 1 var(--artifact-w, 44%);
+        min-width: 320px;
+        max-width: calc(100% - 440px);
+        height: 100dvh;
+        border-left: 1px solid var(--hair);
+        animation: popin var(--t-in) var(--ease-out);
+    }
+    :root[data-tiling="on"] .layout > .artifact-panel {
+        height: auto;
+    }
+}
+
+.artifact-panel .viewer-head {
+    min-height: var(--head-h);
+    padding: 4px 10px 4px 16px;
 }
 
 /* The side panel's head (`PanelTabs`): Files, Changes, and the Browser as a switch, the folder, and close. On the top

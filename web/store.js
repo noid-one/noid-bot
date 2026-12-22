@@ -136,6 +136,8 @@ export const store = {
         /** The session's browser page as the server last told: address, title, loading, size (`browser.js`). */
         browser: null,
         /** The Browser panel shows; kept per tab, so the reload after a live edit keeps it. */
+        /** The artifact open beside the chat (`artifact-panel.js`): its conversation, id, and version unless the newest. */
+        artifactOpen: JSON.parse(sessionStorage.getItem("noid.artifact") ?? "null"),
         browserOpen: sessionStorage.getItem("pocket.browser") === "1",
         /** noid: the Browser in the conversation's place on wide screens, not a panel beside it (this tab). */
         browserPage: sessionStorage.getItem("noid.browser-page") === "1",
@@ -456,10 +458,12 @@ function applyChat(data) {
         return;
     }
 
-    const known = new Set(data.full ? [] : state.chat.map((message) => message.id));
-    const added = data.messages.filter((message) => !known.has(message.id));
+    const known = new Set(state.chat.map((message) => message.id));
+    // New messages, and lines changed in place (an event said or counted again), which go last.
+    const incoming = new Set(data.messages.map((message) => message.id));
+    const kept = data.full ? [] : state.chat.filter((message) => !incoming.has(message.id));
 
-    store.set({ chat: (data.full ? data.messages : [...state.chat, ...added]).slice(-CHAT_LIMIT) });
+    store.set({ chat: [...kept, ...data.messages].slice(-CHAT_LIMIT) });
 
     // The People panel stays open for long: on its Pinned or Notes tab, new messages still count and show a notice.
     if (chatLogs > 0) {
@@ -471,7 +475,12 @@ function applyChat(data) {
     // A full list comes on connect: only live messages from others pop up.
     const fresh = data.full
         ? []
-        : added.filter((message) => message.userId !== state.me?.id && message.kind !== "event");
+        : data.messages.filter(
+              (message) =>
+                  !known.has(message.id) &&
+                  message.userId !== state.me?.id &&
+                  message.kind !== "event",
+          );
 
     if (fresh.length === 0) {
         return;
@@ -1510,6 +1519,9 @@ const handlers = {
         store.set({ notes: { text: data.text, rev: data.rev, by: data.by, at: data.at } }),
     browser: (data) =>
         data.conversationId === store.state.conversationId && store.set({ browser: data }),
+    // Pi shows an artifact it published (`artifact-panel.js`).
+    "artifact-open": (data) =>
+        void import("./artifact-panel.js").then(({ showArtifact }) => showArtifact(data)),
     // Another session as its peek tile shows it (`peeks.js`): kept after it scrolls away, as the tile's last look.
     peek: (data) =>
         store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } })),
@@ -2212,6 +2224,7 @@ export const actions = {
         }),
     cancelSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/cancel`, {}),
     /** Send a scheduled message now, without moving its next time; and what came of its latest runs. */
+    resumeSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/resume`, {}),
     runSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/run`, {}),
     scheduleRuns: () => api(`c/${current()}/schedules/runs`),
     setGoal: (command) => api(`c/${current()}/goal`, { command }),
@@ -2403,12 +2416,14 @@ function sheetChange(sheet, state) {
     sessionStorage.setItem(PEOPLE_KEY, "1");
     sessionStorage.removeItem("pocket.browser");
     sessionStorage.removeItem("pocket.files");
+    sessionStorage.removeItem("noid.artifact");
 
     return {
         sheet: null,
         peopleOpen: true,
         browserOpen: false,
         filesOpen: false,
+        artifactOpen: null,
         peopleAsk: {
             tab: sheet.tab ?? null,
             highlight: sheet.highlight ?? null,

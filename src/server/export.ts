@@ -2,7 +2,7 @@
  * A session as one Markdown file: every message in order, who wrote it, and each tool call folded into a
  * `<details>` block, so it reads well on GitHub or in any Markdown viewer. Pi's thinking is left out.
  */
-import { type ClientBlock, type ClientEntry } from "./projection.ts";
+import { type ClientBlock, type ClientEntry, entryText } from "./projection.ts";
 import { cutWhole, tailWhole } from "./cut.ts";
 import { FROM_PREFIX, splitAttachments } from "./entry-format.ts";
 
@@ -98,7 +98,9 @@ function userMarkdown(
     entry: Extract<ClientEntry, { kind: "user" }>,
     author: string | undefined,
 ): string {
-    const [written, files] = splitAttachments(entry.text);
+    const [written, files] = splitAttachments(
+        entry.page === undefined ? entry.text : entryText(entry),
+    );
     const body = written.replace(FROM_PREFIX, "").trim();
     const names = (files ?? "")
         .split("\n")

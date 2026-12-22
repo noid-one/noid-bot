@@ -1,27 +1,8 @@
 // Artifacts and images, each in a viewer of its own.
 import { useEffect, useState } from "preact/hooks";
-import { closeSheet, openSheet, store } from "../store.js";
-import { modeOf, paletteOf, themeVars } from "../theme.js";
+import { ArtifactView, openArtifact } from "../artifact-panel.js";
+import { closeSheet, store } from "../store.js";
 import { formatBytes, html, Icon, Sheet, timeAgo } from "../ui.js";
-
-/**
- * The app's theme for a Markdown artifact's page, in its address: in its sandbox, the page cannot see the app's look,
- * and would otherwise take the browser's light or dark (`src/server/http/artifacts.ts`).
- */
-function themeQuery() {
-    const palette = paletteOf();
-    const vars = themeVars(palette);
-    const hex = (name) => vars[name].replace(/^#/, "");
-
-    return `?${new URLSearchParams({
-        mode: modeOf(palette),
-        bg: hex("--o-bg"),
-        fg: hex("--o-fg"),
-        text: hex("--o-fg-bright"),
-        accent: hex("--o-accent"),
-        code: hex("--o-bg-dark"),
-    })}`;
-}
 
 export function ArtifactsSheet() {
     const { artifacts } = store.state.view;
@@ -41,7 +22,7 @@ export function ArtifactsSheet() {
                 [...artifact.versions].reverse().map(
                     (version) => html`<button
                         class="artifact-card"
-                        onClick=${() => openSheet({ type: "viewer", id: artifact.id, version: version.version })}
+                        onClick=${() => openArtifact(artifact.id, version.version)}
                     >
                         <span class="artifact-cover" aria-hidden="true">
                             <${Icon} name="file" size=${28} />
@@ -61,54 +42,12 @@ export function ArtifactsSheet() {
     <//>`;
 }
 
+/** An artifact over the whole screen: where there is no room for it beside the chat (`artifact-panel.js`). */
 export function ArtifactViewer({ id, version }) {
-    const { view } = store.state;
-    const artifact = view.artifacts.find((each) => each.id === id);
-    const [shown, setShown] = useState(version ?? artifact?.versions.at(-1)?.version);
-    const [nonce, setNonce] = useState(0);
-    const latest = artifact?.versions.at(-1)?.version;
-    const theme = artifact?.type === "markdown" ? themeQuery() : "";
-    const src = `/a/${view.conversation.id}/${encodeURIComponent(id)}/${shown ?? "latest"}${theme}`;
+    const [picked, setPicked] = useState(version);
 
     return html`<div class="viewer">
-        <header class="viewer-head">
-            <div class="viewer-title">
-                <strong>${artifact?.title ?? id}</strong>
-                <span class="muted small">
-                    ${artifact?.type ?? ""} · version ${shown}
-                    ${latest && shown !== latest ? html` · <button class="link" onClick=${() => setShown(latest)}>latest is v${latest}</button>` : ""}
-                </span>
-            </div>
-            ${
-                artifact &&
-                artifact.versions.length > 1 &&
-                html`<select
-                    aria-label="Version"
-                    value=${shown}
-                    onChange=${(event) => setShown(Number(event.currentTarget.value))}
-                >
-                    ${[...artifact.versions]
-                        .reverse()
-                        .map(
-                            (each) => html`<option value=${each.version}>v${each.version}</option>`,
-                        )}
-                </select>`
-            }
-            <button class="icon-button" title="Reload" onClick=${() => setNonce(nonce + 1)}>
-                ↻
-            </button>
-            <a class="button small" href=${src} target="_blank" rel="noopener">Open tab</a>
-            <button class="icon-button" onClick=${closeSheet} aria-label="Close">
-                <${Icon} name="close" />
-            </button>
-        </header>
-        <iframe
-            key=${`${src}#${nonce}`}
-            src=${src}
-            sandbox="allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads"
-            allow="fullscreen; clipboard-write; accelerometer; gyroscope"
-            title=${artifact?.title ?? id}
-        ></iframe>
+        <${ArtifactView} id=${id} version=${picked} covering=${true} onPick=${setPicked} onClose=${closeSheet} />
     </div>`;
 }
 

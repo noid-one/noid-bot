@@ -5,6 +5,9 @@
 import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { EntryRecord, LiveState, UsageState } from "@earendil-works/pi-durable";
 import {
+    ARTIFACT_SEND_ENTRY,
+    type ArtifactSendData,
+    artifactSendLine,
     COMMAND_ENTRY,
     type CommandData,
     FILE_BLOCK,
@@ -45,6 +48,8 @@ export type ClientEntry =
           from?: string;
           files?: string[];
           at?: number;
+          /** Sent by an artifact's page as `by` used it: `text` is the value, as JSON. */
+          page?: { id: string; title: string; version: number; by: string };
       }
     | {
           id: number;
@@ -480,6 +485,25 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
                   };
         }
 
+        case ARTIFACT_SEND_ENTRY: {
+            const sent = entry.data as ArtifactSendData;
+
+            return {
+                id,
+                kind: "user",
+                text: sent.json,
+                images: 0,
+                from: sent.name,
+                page: {
+                    id: sent.artifact,
+                    title: sent.title,
+                    version: sent.version,
+                    by: sent.by,
+                },
+                ...madeAt(message),
+            };
+        }
+
         case "pi.assistant": {
             const blocks = projectBlocks(message?.content, full);
             const stopReason =
@@ -873,8 +897,19 @@ export function snippet(text: string, max = 280): string {
     return flat.length > max ? `${cutWhole(flat, max - 1)}…` : flat;
 }
 
+/** Who a message is from, for a bot that reads it: what a page sent is not its person's own words. */
+export function sayer(entry: Extract<ClientEntry, { kind: "user" }>, unnamed: string): string {
+    const who = entry.from ?? unnamed;
+
+    return entry.page === undefined ? who : `an artifact's page ${who} used`;
+}
+
 /** The visible text of a projected entry, as plain text: what a person or Pi wrote. */
 export function entryText(entry: ClientEntry): string {
+    if (entry.kind === "user" && entry.page !== undefined) {
+        return artifactSendLine({ title: entry.page.title, json: entry.text });
+    }
+
     if (entry.kind === "user") {
         const [written, files] = splitAttachments(entry.text);
 

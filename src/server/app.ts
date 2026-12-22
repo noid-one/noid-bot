@@ -127,6 +127,13 @@ import { BASE_THEME, Themes } from "./themes.ts";
 import { THEME_ID } from "./themes/format.ts";
 import { measureModelStreams } from "./timing.ts";
 import { CacheKeeper } from "./cache-keeper.ts";
+import {
+    ArtifactStateDoc,
+    changeState,
+    htmlArtifact,
+    keepErrors,
+    stateOps,
+} from "./artifact-state.ts";
 import { Providers } from "./providers.ts";
 import { PushStore } from "./push.ts";
 import { type ExtensionInfo, ExtensionLoader, linkTypes, prepareDropInFolder } from "./reload.ts";
@@ -334,6 +341,8 @@ export interface OpenOptions {
     configureModels?: (models: ModelRuntime) => void;
     /** The clock durable work runs by, such as scheduled messages. Tests move it ahead. */
     now?: () => number;
+    /** How often to look whether the clock jumped ahead, in milliseconds (`#watchClock`). Tests make it short. */
+    clockCheckMs?: number;
     /** The browser to run for the Browser panel and tool; null for none. Undefined finds one on this machine. */
     browser?: string | null;
     /** The home folder, whose `.agents/skills/` every session has. Undefined is Pi's: `$HOME`. Tests use their own. */
@@ -523,6 +532,13 @@ export class PocketApp {
     readonly #mainBot: boolean;
     /** The clock durable work runs by. */
     readonly now: () => number;
+    #clockTimer: NodeJS.Timeout | undefined;
+    readonly #clockCheckMs: number;
+    /** When the harness's earliest sleep not yet due ends, and the timer that waits for it (`#armWake`). */
+    #wakeAt: number | undefined;
+    #wakeTimer: NodeJS.Timeout | undefined;
+    /** Whether startup resumed the harness: before, no wake resumes it. */
+    #resumed = false;
 
     /** The home folder: its `.agents/` has skills and agent files. */
     get home(): string {
@@ -534,6 +550,7 @@ export class PocketApp {
         this.#home = options.home ?? (process.env.HOME || homedir());
         this.#mainBot = options.mainBot ?? true;
         this.now = options.now ?? Date.now;
+        this.#clockCheckMs = options.clockCheckMs ?? 30_000;
         this.dataDir = options.dataDir;
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
@@ -814,6 +831,7 @@ export class PocketApp {
             requesterOf: (conversationId) => this.attribution.requesterOf(conversationId),
             notice: (level, message, conversationId) => this.notice(level, message, conversationId),
             heldBack: (conversationId) => this.spend.heldBack(conversationId),
+            showArtifact: (conversationId, artifact) => this.showArtifact(conversationId, artifact),
             onLimitsChanged: (listener) => this.spend.onLimitsChanged(listener),
             onHost: (conversationId) => this.onHost(conversationId),
             botOf: (conversationId) => this.bots.of(conversationId),
@@ -875,6 +893,8 @@ export class PocketApp {
                 registry,
                 settings: this.#harnessSettings(),
                 now: this.now,
+                // noid arms the wake for sleeping tasks itself, so a clock jump can arm it again.
+                onWake: (wake) => this.#armWake(wake.at),
                 env: ({ cwd }) => this.envAt(cwd ?? this.defaultCwd),
                 conversationCreated: async (tx, conversation) => {
                     // Every conversation gets the app's documents up front, so views can read them from the start.
@@ -960,6 +980,76 @@ export class PocketApp {
 
         // Work a previous process left unfinished continues now.
         this.harness.resume();
+        this.#resumed = true;
+        this.#armWake(this.#wakeAt);
+        this.#watchClock();
+    }
+
+    /**
+     * Resume the harness at `at`, its earliest sleep not yet due. The delay is counted on the monotonic clock, so a
+     * clock jump makes it wrong: `#watchClock` arms it again (Pi Pocket 7c2bfabf).
+     */
+    #armWake(at: number | undefined): void {
+        clearTimeout(this.#wakeTimer);
+        this.#wakeTimer = undefined;
+        this.#wakeAt = at;
+
+        // The harness calls `onWake` from its open on: startup's own work comes before any sleep runs, and startup's
+        // resume arms the wake (5fd8fcaf).
+        if (at === undefined || this.#closing !== undefined || !this.#resumed) {
+            return;
+        }
+
+        // A delay longer than a timer holds is waited for in steps.
+        const delay = Math.min(Math.max(0, at - this.now()), 2_147_483_647);
+
+        this.#wakeTimer = setTimeout(() => {
+            this.#wakeTimer = undefined;
+
+            if (this.now() < at) {
+                this.#armWake(at);
+
+                return;
+            }
+
+            this.#resumeHarness();
+        }, delay);
+    }
+
+    #resumeHarness(): void {
+        if (this.#closing !== undefined || !this.#resumed) {
+            return;
+        }
+
+        try {
+            this.harness.resume();
+        } catch (error) {
+            this.log(`Sleeping work could not be resumed: ${describe(error)}`);
+        }
+    }
+
+    /**
+     * Wake durable work whose time came while the machine slept, and keep the wake for the rest on time. Timers run on
+     * the monotonic clock, which stops during a suspend on Linux (WSL too): a scheduled message due during or after a
+     * night's suspend would wait for hours more. When the clock moved further than the timers did, the harness looks
+     * again for sleeps that are due, and the wake for the next one is armed again from the clock (55df9a52).
+     */
+    #watchClock(): void {
+        let wall = this.now();
+        let monotonic = performance.now();
+
+        this.#clockTimer = setInterval(() => {
+            const jumped = this.now() - wall - (performance.now() - monotonic) > 1_000;
+
+            wall = this.now();
+            monotonic = performance.now();
+
+            if (jumped) {
+                this.#armWake(this.#wakeAt);
+                this.#resumeHarness();
+            }
+        }, this.#clockCheckMs);
+        this.#clockTimer.unref();
     }
 
     /**
@@ -1519,6 +1609,18 @@ export class PocketApp {
 
             if (reaches) {
                 client.send("notice", { level, message });
+            }
+        }
+    }
+
+    /** Show an artifact beside the chat, in the tabs on that conversation wide enough for it (`web/artifact-panel.js`). */
+    showArtifact(conversationId: ConversationId, artifact: string): void {
+        for (const client of this.#clients) {
+            if (
+                client.conversationId === conversationId &&
+                this.canSee(client.user, conversationId)
+            ) {
+                client.send("artifact-open", { conversationId, id: artifact });
             }
         }
     }
@@ -2893,6 +2995,54 @@ export class PocketApp {
         }
     }
 
+    /** An artifact's page state (`artifact-state.ts`), and its revision. */
+    async artifactState(id: ConversationId, user: User, artifact: string) {
+        this.requireSee(user, id);
+        const items = (await this.harness.snapshot(ArtifactsDoc, id, context))?.items;
+
+        htmlArtifact(items as Record<string, ArtifactMeta> | undefined, artifact);
+
+        return (
+            (await this.harness.snapshot(ArtifactStateDoc, id, artifact, context)) ?? {
+                value: {},
+                revision: 0,
+            }
+        );
+    }
+
+    /** Change an artifact's page state, as someone using the page did. Returns its new revision. */
+    async changeArtifactState(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        ops: unknown,
+    ): Promise<number> {
+        this.requireSee(user, id);
+        this.requireSteer(user);
+        const changes = stateOps(ops);
+
+        return this.harness.commit((tx) => changeState(tx, id, artifact, changes), context);
+    }
+
+    /** Keep what went wrong in an artifact's page where someone opened it: Pi hears of it, and the viewer shows it. */
+    async keepArtifactErrors(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        given: { version?: unknown; texts?: unknown },
+    ): Promise<void> {
+        this.requireSee(user, id);
+        this.requireSteer(user);
+        const texts = Array.isArray(given.texts)
+            ? given.texts.filter((text): text is string => typeof text === "string").slice(0, 20)
+            : [];
+
+        await this.harness.commit(
+            (tx) => keepErrors(tx, id, artifact, Number(given.version), texts),
+            context,
+        );
+    }
+
     async artifactBody(id: ConversationId, artifact: string, version: number | undefined) {
         const index = await this.harness.snapshot(ArtifactsDoc, id, context);
         const meta = index?.items[artifact] as ArtifactMeta | undefined;
@@ -3534,6 +3684,8 @@ export class PocketApp {
         this.#closing ??= (async () => {
             clearTimeout(this.#sessionsTimer);
             clearInterval(this.#agentFilesTimer);
+            clearInterval(this.#clockTimer);
+            clearTimeout(this.#wakeTimer);
             this.alerts.close();
             this.themes.close();
             await this.cacheKeeper.close();

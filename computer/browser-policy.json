@@ -1,4 +1,5 @@
 {
+    "BrowserSignin": 0,
     "PasswordManagerEnabled": false,
     "AutofillAddressEnabled": false,
     "AutofillCreditCardEnabled": false

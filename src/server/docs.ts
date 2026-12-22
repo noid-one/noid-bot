@@ -194,12 +194,16 @@ export type ArtifactVersion = {
     callId?: string;
     size: number;
     createdAt: number;
+    /** What went wrong in its page where people opened it, while it was the newest (`artifact-state.ts`). */
+    errors?: string[];
 };
 
 export type ArtifactMeta = {
     title: string;
     type: ArtifactType;
     versions: ArtifactVersion[];
+    /** The revision of its page's state (`ArtifactStateDoc`), once it has one: open pages fetch it when this moves. */
+    state?: number;
 };
 
 /** The artifacts of one conversation, newest version last. Bodies live in `ArtifactBodyDoc`. */
@@ -442,6 +446,8 @@ export type Schedule = {
     skippedAt?: number;
     /** Why the newest of those sent nothing; absent from before it was kept, when only the queue skipped. */
     skipReason?: string;
+    /** A repeat its bot paused, and why: its times send nothing until it is resumed. */
+    paused?: { reason: string; at: number };
     /** The durable task that sends it. */
     taskId: TaskId;
     /** Set by the same call already, when a tool call is replayed: its `taskId:callId`. */

@@ -1,5 +1,6 @@
 /**
- * Which tool calls only read: reading files, simple read-only shell commands, publishing artifacts, looking at pages
+ * Which tool calls only read: reading files, simple read-only shell commands, publishing artifacts and changing
+ * what their pages keep, looking at pages
  * in the browser, codemode scripts (whose calls get their own checks), and tools their extension marks read-only.
  * Approvals and auto review use it to tell calls that change something from calls that only look. Programs that people
  * configured to run on their own, such as a git diff driver or file system monitor, run as they would for anyone.
@@ -9,7 +10,7 @@
  * Tools that change nothing, or whose own calls are checked one by one (codemode). Others say so themselves
  * (`readOnlyHint`, as `ask`, `tool_search`, and `chat_search` do).
  */
-const ALWAYS_ALLOWED = new Set(["read", "artifact", "codemode"]);
+const ALWAYS_ALLOWED = new Set(["read", "artifact", "artifact_state", "codemode"]);
 /** What the browser does when it only looks at pages, without acting on them. */
 const BROWSER_LOOKS = new Set([
     "navigate",

@@ -47,7 +47,13 @@ import {
     TurnsDoc,
     WatchDoc,
 } from "./docs.ts";
-import { COMMAND_ENTRY, SHELL_ENTRY } from "./entry-format.ts";
+import {
+    ARTIFACT_SEND_ENTRY,
+    type ArtifactSendData,
+    artifactSendLine,
+    COMMAND_ENTRY,
+    SHELL_ENTRY,
+} from "./entry-format.ts";
 import { agentInfo } from "./models.ts";
 import {
     type ClientBlock,
@@ -63,10 +69,12 @@ import {
     projectEntry,
     projectLive,
     projectStats,
+    snippet,
     turnStart,
 } from "./projection.ts";
 import { describeRepeat } from "./when.ts";
 import { fingerprint } from "../../web/text-hash.js";
+import { STILL_QUEUED } from "./schedules.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -214,7 +222,13 @@ export function reportingOf(
  * What a waiting message says: its own text, which comes first, not the files it mentions (text parts after it) or the
  * images it carries. A message of images alone says how many.
  */
-function queuedText(content: unknown): string {
+function queuedText(content: unknown, entry?: unknown): string {
+    const sent = entry as { kind?: unknown; data?: unknown } | undefined;
+
+    if (sent?.kind === ARTIFACT_SEND_ENTRY) {
+        return artifactSendLine(sent.data as ArtifactSendData);
+    }
+
     if (typeof content === "string") {
         return content;
     }
@@ -466,16 +480,21 @@ export class Room {
 
     setDoc(kind: string, value: Record<string, unknown> | null): void {
         if (kind === ChatDoc.definition.kind) {
-            // Chat goes out on its own: new messages only, without resending the view.
+            // Chat goes out on its own, without resending the view: new messages, and lines changed in place (an
+            // event said again or counted again), which go last.
             const messages = [...((value?.messages as ChatMessage[]) ?? [])];
-            const known = new Set(this.chat.map((message) => message.id));
-            const added = messages.filter((message) => !known.has(message.id));
+            const before = new Map(this.chat.map((message) => [message.id, message]));
+            const changed = messages.filter((message) => {
+                const was = before.get(message.id);
+
+                return was === undefined || was.text !== message.text || was.at !== message.at;
+            });
 
             this.chat = messages;
 
-            if (added.length > 0) {
+            if (changed.length > 0) {
                 for (const client of this.clients) {
-                    client.send("chat", { conversationId: this.id, messages: added });
+                    client.send("chat", { conversationId: this.id, messages: changed });
                 }
             }
 
@@ -705,7 +724,11 @@ export class Room {
                     version: version.version,
                     size: version.size,
                     createdAt: version.createdAt,
+                    ...(version.errors === undefined
+                        ? {}
+                        : { errors: version.errors.map((error) => snippet(error, 300)) }),
                 })),
+                ...(meta.state === undefined ? {} : { state: meta.state }),
             })),
             subagents: Object.entries(this.subagents).map(([name, record]) =>
                 subagentView(
@@ -725,21 +748,37 @@ export class Room {
             decisions: this.decisions,
             schedules: Object.values(this.schedules)
                 .sort((a, b) => a.next - b.next)
-                .map(({ id, text, next, every, by, runs, skipped, skippedAt, skipReason }) => ({
-                    id,
-                    text,
-                    next,
-                    ...(every === undefined ? {} : { repeat: describeRepeat(every) }),
-                    ...(by === undefined ? {} : { by }),
-                    runs,
-                    ...(skipped === undefined ? {} : { skipped, skippedAt, skipReason }),
-                })),
+                .map(
+                    ({
+                        id,
+                        text,
+                        next,
+                        every,
+                        by,
+                        runs,
+                        skipped,
+                        skippedAt,
+                        skipReason,
+                        paused,
+                    }) => ({
+                        id,
+                        text,
+                        next,
+                        ...(every === undefined ? {} : { repeat: describeRepeat(every) }),
+                        ...(by === undefined ? {} : { by }),
+                        runs,
+                        ...(skipped === undefined
+                            ? {}
+                            : { skipped, skippedAt, skipReason: skipReason ?? STILL_QUEUED }),
+                        ...(paused === undefined ? {} : { paused }),
+                    }),
+                ),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({
                 key: item.key,
                 mode: item.mode,
                 ...(item.by === undefined ? {} : { by: item.by }),
-                text: cutQueued(queuedText(item.content)),
+                text: cutQueued(queuedText(item.content, item.entry)),
             })),
             // The branch is read from the repository each time, so one Pi or a person switched to shows on the next update.
             branch: this.#readHead(),
@@ -950,7 +989,7 @@ export class Room {
             let queued = this.#queued.get(id);
 
             if (queued === undefined) {
-                const text = queuedText(item.content);
+                const text = queuedText(item.content, item.entry);
 
                 queued = { text: cutQueued(text), reports: reportNames(text) };
                 this.#queued.set(id, queued);

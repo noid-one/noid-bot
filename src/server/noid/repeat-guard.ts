@@ -19,7 +19,7 @@
  * not the model going round, and are not counted. State is memory only: a restart starts each count over.
  */
 import { createHash } from "node:crypto";
-import { awaitWithContext, BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import { awaitWithContext, type Context } from "@earendil-works/chord/context";
 import {
     type ConversationId,
     defineExtension,
@@ -154,8 +154,9 @@ export function createRepeatGuard(app: PocketApp) {
      */
     const stop = (id: ConversationId, streak: Streak, tool: string) => {
         streak.stopping = new Promise<void>((resolve) => setImmediate(resolve))
-            .then(() => app.conversation(id))
-            .then((conversation) => conversation.abort(BACKGROUND_CONTEXT))
+            // As a person's Stop: queued messages are held, not withdrawn with the run.
+            .then(() => app.commands.stopRun(id))
+            .then(({ ended }) => ended)
             .then(
                 () => undefined,
                 (error: unknown) => app.log(`repeat guard: stop failed: ${describe(error)}`),

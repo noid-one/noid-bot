@@ -17,6 +17,7 @@ import {
     until,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
+import { withAbortSignal } from "@earendil-works/chord/context";
 import { execSync } from "node:child_process";
 import {
     chmodSync,
@@ -751,4 +752,41 @@ test("a computer that cannot start gives an error result, not a throw", async ()
     assert.equal(result.ok, false);
     assert.match(!result.ok ? result.error.message : "", /Could not make \/home\/noid\/bots\/down/);
     await computer.close(context);
+});
+
+test("Stop ends a call that waits for the computer to start, and the start goes on (rakazo b2b87515e)", async () => {
+    const asked: string[] = [];
+    let started!: () => void;
+    const starting = new Promise<void>((resolve) => {
+        started = resolve;
+    });
+
+    // A start that takes its time, as when the image is being built; in the end it fails, so nothing real is run.
+    const docker: Docker = async (args) => {
+        asked.push(args[0]!);
+        await starting;
+
+        throw new Error("no docker here");
+    };
+
+    const env = new Computer({ container: "none", image: "none:1" }, docker).env(
+        "/home/noid/bots/a",
+    );
+    const stop = new AbortController();
+    const calls = [
+        env.exec("true", {}, withAbortSignal(stop.signal, context)),
+        env.readTextFile("/home/noid/bots/a/x", withAbortSignal(stop.signal, context)),
+    ];
+
+    await until(() => asked.length > 0, "the start");
+    stop.abort();
+    const began = Date.now();
+
+    for (const result of await Promise.all(calls)) {
+        assert.equal(result.ok, false);
+        assert.equal(!result.ok && result.error.code, "aborted");
+    }
+
+    assert.ok(Date.now() - began < 1_000, "at once, not when the start ends");
+    started();
 });

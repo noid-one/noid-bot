@@ -36,7 +36,7 @@ def browser():
     if found is None:
         # Started in a session of its own, so it outlives this bridge.
         subprocess.Popen(
-            ["noid-browser"],
+            ["/usr/local/bin/noid-browser"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

@@ -103,6 +103,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "edit",
     "bash",
     "artifact",
+    "artifact_state",
     "browser",
     "subagent",
     "team",

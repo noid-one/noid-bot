@@ -1,5 +1,6 @@
 // The conversation, as a column of turns: a person's message, then what Pi did (its thinking and tool calls folded
 // into one line that opens into a timeline), then Pi's reply, any approval, and the live line while Pi works.
+import { openArtifact } from "./artifact-panel.js";
 import { Component } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, initials, personColor } from "./avatar.js";
@@ -333,6 +334,38 @@ function clock(at) {
  * A person's message: a filled row with a prompt mark, the accent's for your own and the author's color for someone
  * else's, then who sent it and when, and what they wrote.
  */
+/** What someone sent from an artifact's page (`pi.send`): theirs, by the page, which it names, with the value it sent. */
+function ArtifactSend({ entry }) {
+    const { page, text } = entry;
+    const value = JSON.parse(text);
+
+    return html`<div class="user-row" data-part="prompt-row" id=${`entry-${entry.id}`}>
+        <div
+            class="prompt artifact-sent"
+            data-part="prompt"
+            data-from=${page.by === store.state.me?.id ? "me" : "person"}
+        >
+            <span class="prompt-head" data-part="prompt-head">
+                <span class="prompt-face" aria-hidden="true"
+                    ><${Avatar} person=${{ id: page.by, name: entry.from }} size=${22}
+                /></span>
+                <b class="prompt-author" data-part="prompt-author">${entry.from}</b>
+                ${entry.at && html`<span class="prompt-time">${clock(entry.at)}</span>`}
+            </span>
+            <div class="prompt-body" data-part="prompt-text">
+                <button
+                    class="chip"
+                    title="Sent from this page"
+                    onClick=${() => openArtifact(page.id, page.version)}
+                >
+                    <${Icon} name="file" size=${13} /> ${page.title} · v${page.version}
+                </button>
+                <pre>${typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+            </div>
+        </div>
+    </div>`;
+}
+
 function UserEntry({ entry, view, users }) {
     const [fresh] = useState(() => settledFor !== null && settledFor === view.conversation?.id);
 
@@ -1187,7 +1220,7 @@ function ToolStep({
                     artifact &&
                     html`<button
                         class="artifact-link"
-                        onClick=${() => openSheet({ type: "viewer", id: artifact.id, version: artifact.version })}
+                        onClick=${() => openArtifact(artifact.id, artifact.version)}
                     >
                         Open ${artifact.title} · version ${artifact.version} →
                     </button>`
@@ -2037,6 +2070,11 @@ function lastPromptText() {
     for (let index = view.order.length - 1; index >= 0; index--) {
         const entry = view.entries.get(view.order[index]);
 
+        if (entry?.page) {
+            // A page's own words, sent as someone used it: only the page sends them again.
+            return null;
+        }
+
         if (entry?.kind === "user" && entry.text.trim() !== "") {
             return entry.text;
         }
@@ -2379,6 +2417,10 @@ function EntryView({ entry }) {
 
     if (entry.kind === "note") {
         return html`<${NoteEntry} entry=${entry} />`;
+    }
+
+    if (entry.kind === "user" && entry.page) {
+        return html`<${ArtifactSend} entry=${entry} />`;
     }
 
     if (entry.kind === "user") {
@@ -2965,6 +3007,7 @@ export function Transcript() {
     const { view, missing, history, transcriptFrom } = store.state;
     const scroller = useRef(null);
     const stick = useRef(true);
+    const lastTop = useRef(0);
     /** A jump to a message is under way: the reader has not scrolled or tapped since. */
     const jumping = useRef(false);
     /** Distance from the bottom to restore after rows are added above, so the reader stays in place. */
@@ -3015,7 +3058,7 @@ export function Transcript() {
             grew &&
             counted.current > 0 &&
             newest?.kind === "user" &&
-            view.authors?.[newest.id] === store.state.me?.id &&
+            (view.authors?.[newest.id] ?? newest.page?.by) === store.state.me?.id &&
             !stick.current
         ) {
             stick.current = true;
@@ -3179,8 +3222,12 @@ export function Transcript() {
 
     const onScroll = () => {
         const element = scroller.current;
-        const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 60;
+        // A follow's own scroll can arrive after the view got shorter: a larger gap alone is not the reader scrolling up.
+        const following = stick.current && element.scrollTop >= lastTop.current;
+        const atBottom =
+            following || element.scrollHeight - element.scrollTop - element.clientHeight < 60;
 
+        lastTop.current = element.scrollTop;
         stick.current = atBottom && !jumping.current;
 
         if (showJump === atBottom) {

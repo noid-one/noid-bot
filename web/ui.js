@@ -648,15 +648,40 @@ export function Markdown({
     useEffect(() => mountMath(root.current));
 
     // Growing text, block by block (`liveBlocks`); a whole page is fenced as one block (`fencePage`), as before.
-    if (!cache && fencePage(text) === text) {
+    const selection = cache && live.current && getSelection();
+    const selected =
+        selection?.rangeCount &&
+        !selection.isCollapsed &&
+        selection.getRangeAt(0).intersectsNode(root.current);
+    let parts;
+    let blocks;
+
+    if ((!cache || selected) && fencePage(text) === text) {
         const settings = `${markdownRevision()}\u0000${conversationId ?? ""}\u0000${base ?? ""}\u0000${breaks}`;
 
-        if (live.current?.settings !== settings) {
+        if (!cache && live.current?.settings !== settings) {
             live.current = { settings, kept: new Map() };
         }
 
-        const blocks = liveBlocks(text, conversationId, base, breaks, live.current.kept);
+        if (live.current?.settings === settings) {
+            blocks = liveBlocks(text, conversationId, base, breaks, live.current.kept);
 
+            if (cache) {
+                parts = markdownParts(text, conversationId, true, base, breaks);
+
+                if (
+                    parts.length !== 1 ||
+                    parts[0].kind !== undefined ||
+                    parts[0].html !==
+                        blocks.flatMap(({ parts }) => parts.map((part) => part.html)).join("")
+                ) {
+                    blocks = null;
+                }
+            }
+        }
+    }
+
+    if (blocks) {
         return html`<div
             key=${markdownRevision()}
             ref=${root}
@@ -665,13 +690,13 @@ export function Markdown({
             ${blocks.flatMap(({ key, parts }) =>
                 parts
                     .filter((part) => part.kind !== undefined || part.html.trim() !== "")
-                    .map((part, index) => drawPart(part, `${key}.${index}`, true)),
+                    .map((part, index) => drawPart(part, `${key}.${index}`, !cache)),
             )}
         </div>`;
     }
 
     live.current = null;
-    const parts = markdownParts(text, conversationId, cache, base, breaks);
+    parts ??= markdownParts(text, conversationId, cache, base, breaks);
 
     if (parts.length === 1 && parts[0].kind === undefined) {
         return html`<div
@@ -715,10 +740,20 @@ const FILE_TYPES = new Set(
     ),
 );
 
+// A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`,
+// `../../a/`); at the top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first neither one
+// letter nor a Perl op (`reports/2026/`, not `ee/`, the sed command `s/foo/bar/` or `tr/a-z/A-Z/`).
+const FOLDER = "(?!\\.{1,2}/)[\\w@.+-]+";
+const FOLDER_PATHS = [
+    new RegExp(`^(?:~/|(?:\\.{1,2}/)+)${FOLDER}(?:/${FOLDER})*/$`),
+    new RegExp(`^/${FOLDER}(?:/${FOLDER})+/$`),
+    new RegExp(`^(?!(?:\\w|tr|q[qrwx])/)${FOLDER}(?:/${FOLDER})+/$`),
+];
+
 /**
  * Whether inline code names a file: `src/app.ts`, `./run.sh`, `~/notes.md`, `app.ts:42`, `package.json`. A path with
- * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `/tmp/out/`, or
- * `reports/2026/` with a folder before it (a lone `ee/` stays code). The viewer lists a folder's entries.
+ * folders needs an extension of some kind; a bare name needs a common one. A folder ends in `/`: `~/.config/`,
+ * `../out/`, `/tmp/out/`, or `reports/2026/` (a lone `ee/` stays code). The viewer lists a folder's entries.
  */
 function looksLikePath(text) {
     if (text.length > 300) {
@@ -733,16 +768,7 @@ function looksLikePath(text) {
         return true;
     }
 
-    // A folder, by its ending `/`; `.` and `..` are no names. At home or here one name will do (`~/.config/`); at the
-    // top it takes two (`/tmp/out/`, not the regex `/error/`); relative ones two, the first longer than a letter
-    // (`reports/2026/`, not `ee/` or the sed command `s/foo/bar/`).
-    const folder = "(?!\\.{1,2}/)[\\w@.+-]+";
-
-    if (
-        new RegExp(`^(?:~|\\.{1,2})/${folder}(?:/${folder})*/$`).test(text) ||
-        new RegExp(`^/${folder}(?:/${folder})+/$`).test(text) ||
-        new RegExp(`^(?!\\w/)${folder}(?:/${folder})+/$`).test(text)
-    ) {
+    if (FOLDER_PATHS.some((pattern) => pattern.test(text))) {
         return true;
     }
 

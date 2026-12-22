@@ -994,7 +994,7 @@ export class Desktop {
             who,
             commandFor({
                 action: "open",
-                command: `noid-browser '${url.replaceAll("'", "'\\''")}'`,
+                command: `/usr/local/bin/noid-browser '${url.replaceAll("'", "'\\''")}'`,
             })!,
             env,
             BACKGROUND_CONTEXT,

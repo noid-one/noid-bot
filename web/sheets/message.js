@@ -204,7 +204,7 @@ export function MessageSheet({ entryId }) {
         <div class="sheet-list message-actions">
             ${canBranch && !toPi && item("Fork from here", () => openBranch(() => actions.fork(entry.id, { worktree })), "everything up to this reply")}
             ${canBranch && toPi && item("Edit and send again…", () => setDraft(text))}
-            ${canBranch && prompt && html`<${SendAgain} prompt=${prompt} worktree=${worktree} />`}
+            ${canBranch && prompt && !prompt.page && html`<${SendAgain} prompt=${prompt} worktree=${worktree} />`}
             ${
                 memoryAvailable() &&
                 canSteer() &&
