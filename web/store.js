@@ -2219,6 +2219,7 @@ export const actions = {
         }),
     cancelSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/cancel`, {}),
     /** Send a scheduled message now, without moving its next time; and what came of its latest runs. */
+    resumeSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/resume`, {}),
     runSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/run`, {}),
     scheduleRuns: () => api(`c/${current()}/schedules/runs`),
     setGoal: (command) => api(`c/${current()}/goal`, { command }),

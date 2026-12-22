@@ -105,6 +105,12 @@ export function SchedulesSheet() {
                                 ${schedule.repeat ? `${schedule.repeat} · next ${formatWhen(schedule.next)}` : formatWhen(schedule.next)} · set by ${setBy(schedule.by)}${archived ? " · session archived" : ""}
                             </div>
                             ${
+                                schedule.paused &&
+                                html`<div class="small warn" data-part="schedule-paused">
+                                    Paused since ${formatWhen(schedule.paused.at)}: ${schedule.paused.reason}
+                                </div>`
+                            }
+                            ${
                                 last !== undefined &&
                                 html`<div class=${`small schedule-run ${last.status}`}>
                                     Last run ${runLine(last)}
@@ -131,7 +137,17 @@ export function SchedulesSheet() {
                         </div>
                         ${
                             steer &&
-                            html`<button
+                            html`${
+                                schedule.paused &&
+                                html`<button
+                                        class="button small"
+                                        onClick=${() =>
+                                            attempt(() => actions.resumeSchedule(schedule.id))}
+                                    >
+                                        Resume
+                                    </button>`
+                            }
+                                <button
                                     class="button small ghost"
                                     onClick=${() => runNow(schedule.id)}
                                 >

@@ -6,12 +6,14 @@
  * reached; otherwise it is cancelled, with a line in the chat saying why. A repeat that finds a spend limit reached
  * skips that time instead (the owner can raise the limit), and goes on at its next. A repeat whose last message still
  * waits in the session's queue sends no other: that time is skipped, counted on the schedule, and said in the chat, so
- * messages do not pile up behind a session that cannot answer. One in Noid's conversation waits while Noid's session
+ * messages do not pile up behind a session that cannot answer. A repeat its bot paused (it waits for the person: a sign-in)
+ * lets its times pass and sends nothing until it is resumed. One in Noid's conversation waits while Noid's session
  * tools are off, and goes out once they are back. The schedules extension (`extensions/schedules.ts`) installs the task
  * and gives Pi a tool to schedule its own follow-ups; while it is off, nothing goes out.
  */
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import { copyJson } from "@earendil-works/chord/json";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
     AssistantEntry,
@@ -232,6 +234,21 @@ export class Schedules {
 
         if (!alreadySent) {
             stopped = this.stopped(conversationId, schedule);
+
+            // Paused by its bot: the time passes, and says nothing in the chat (the pause itself did).
+            if (stopped === undefined && schedule.paused !== undefined) {
+                return runtime.commit(async (tx) => {
+                    const item = (await tx.doc(ScheduleDoc, conversationId)).items[id];
+
+                    if (item?.every === undefined) {
+                        return finished;
+                    }
+
+                    item.next = nextRepeat(item.every, runtime.now(), item.zone);
+
+                    return { status: "running", checkpoint: { phase: "wait" } } as const;
+                }, context);
+            }
 
             // A spend limit the owner can raise skips this time of a repeat.
             if (stopped?.skips === true) {
@@ -662,6 +679,34 @@ export class Schedules {
         }, context);
 
         return schedule;
+    }
+
+    /**
+     * Pause a repeat, with why, or resume it (no `reason`). Its times go on passing and send nothing meanwhile. Undefined
+     * when there is no such schedule; a one-time message cannot be paused.
+     */
+    async pause(
+        conversationId: ConversationId,
+        scheduleId: string,
+        reason: string | undefined,
+    ): Promise<Schedule | undefined> {
+        return this.#app.harness.commit(async (tx) => {
+            const item = (await tx.doc(ScheduleDoc, conversationId)).items[scheduleId];
+
+            if (item === undefined) {
+                return undefined;
+            }
+
+            if (reason === undefined) {
+                delete item.paused;
+            } else if (item.every === undefined) {
+                throw new HttpError(400, "Only a repeating schedule can be paused: cancel it.");
+            } else {
+                item.paused = { reason: snippet(reason, 300), at: this.#app.now() };
+            }
+
+            return copyJson(item) as Schedule;
+        }, context);
     }
 
     /**

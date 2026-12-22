@@ -442,6 +442,8 @@ export type Schedule = {
     skippedAt?: number;
     /** Why the newest of those sent nothing; absent from before it was kept, when only the queue skipped. */
     skipReason?: string;
+    /** A repeat its bot paused, and why: its times send nothing until it is resumed. */
+    paused?: { reason: string; at: number };
     /** The durable task that sends it. */
     taskId: TaskId;
     /** Set by the same call already, when a tool call is replayed: its `taskId:callId`. */

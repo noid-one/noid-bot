@@ -121,6 +121,16 @@ const route: FauxResponseStep = (request) => {
         return call({ action: "cancel", id: cancel });
     }
 
+    const paused = /(pause|resume) (\w+)(?: because (.+))?$/.exec(text);
+
+    if (paused !== null) {
+        return call({
+            action: paused[1]!,
+            id: paused[2]!,
+            ...(paused[3] === undefined ? {} : { reason: paused[3] }),
+        });
+    }
+
     if (text.includes("quota ping")) {
         return fauxAssistantMessage([], {
             stopReason: "error",
@@ -554,6 +564,43 @@ test("a repeat skips its times while a spend limit is reached, and goes out agai
         "the repeat to go out once the limit is raised",
     );
     await until(async () => (await item())?.runs === 1, "its run to count");
+});
+
+test("a repeat Pi pauses sends nothing until a person resumes it, and says why", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m inbox ping",
+        zone: "UTC",
+    });
+    const once = await app.commands.schedule(id, owner(app), { when: "in 5h once", zone: "UTC" });
+    const item = async () => (await items(id)).find((each) => each.id === repeat.id);
+    const sent = async () =>
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] inbox ping")).length;
+
+    await loadTools(app, id, "schedule");
+    await say(id, `pause ${once.id} because it can`);
+    assert.equal((await items(id)).find((each) => each.id === once.id)?.paused, undefined);
+    await say(id, `pause ${repeat.id}`);
+    assert.equal((await item())?.paused, undefined, "a pause says what the person has to do");
+    await say(id, `pause ${repeat.id} because sign in to Gmail again`);
+    assert.equal((await item())?.paused?.reason, "sign in to Gmail again");
+
+    const before = (await item())!.next;
+
+    await restartLater(21);
+    await until(async () => (await item())!.next > before, "its time to pass");
+    assert.equal(await sent(), 0);
+    assert.equal((await item())?.skipped, undefined, "a pause is not counted as skips");
+    assert.equal(
+        (await runningBoard(app, owner(app))).schedules.find((each) => each.id === repeat.id)?.held,
+        "paused: sign in to Gmail again",
+    );
+
+    await app.commands.resumeSchedule(id, owner(app), repeat.id);
+    assert.equal((await item())?.paused, undefined);
+    await restartLater(21);
+    await until(async () => (await sent()) === 1, "it to go out again");
+    await app.schedules.cancel(id, once.id);
 });
 
 test("a time its crashed run sent counts as sent, though a spend limit is reached now", async () => {

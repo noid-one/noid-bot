@@ -154,3 +154,46 @@ test("the Schedules sheet says how often a repeat skipped its time", real, async
         /Skipped 2 times, last .*: its last message still waits in the queue/,
     );
 });
+
+test("a paused routine says why in the sheet, and Resume lets it go out again", real, async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m check mail",
+        zone: "UTC",
+    });
+
+    await app.schedules.pause(id, repeat.id, "sign in to Gmail again");
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.navigate(`${base}/s/${id}`);
+    await until(
+        async () =>
+            await inPage<boolean>(`
+                const { store, openSheet } = await import("/store.js");
+                if (store.state.sessions.length === 0) {
+                    return JSON.stringify(false);
+                }
+
+                openSheet({ type: "schedules" });
+                return JSON.stringify(document.querySelector('[data-part="schedule-paused"]') !== null);
+            `),
+        "the pause",
+        20_000,
+    );
+    assert.match(
+        await inPage<string>(
+            `return JSON.stringify(document.querySelector('[data-part="schedule-paused"]').textContent)`,
+        ),
+        /Paused since .*: sign in to Gmail again/,
+    );
+    await page.evaluate(
+        `[...document.querySelectorAll(".schedule button")].find((each) => each.textContent.trim() === "Resume").click()`,
+    );
+    await until(
+        async () =>
+            await inPage<boolean>(
+                `return JSON.stringify(document.querySelector('[data-part="schedule-paused"]') === null)`,
+            ),
+        "the pause to end",
+    );
+    assert.equal((await app.schedules.list(id))[0]?.paused, undefined);
+});

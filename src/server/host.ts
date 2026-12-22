@@ -331,7 +331,7 @@ export interface PocketHost {
     /** Messages to Pi for later: the schedule tool sets up Pi's own. */
     readonly schedules: Pick<
         Schedules,
-        "add" | "cancel" | "heldUntil" | "list" | "outcomes" | "task"
+        "add" | "cancel" | "heldUntil" | "list" | "outcomes" | "pause" | "task"
     >;
     /** Sessions' goals: the goals extension runs their checks and counts them. */
     readonly goals: Pick<Goals, "get" | "run" | "record" | "mayContinue">;

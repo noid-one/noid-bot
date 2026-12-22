@@ -230,6 +230,17 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    if (
+        third === "schedules" &&
+        fourth !== undefined &&
+        parts[4] === "resume" &&
+        method === "POST"
+    ) {
+        await app.commands.resumeSchedule(id, user, fourth);
+
+        return json(response, 200, { ok: true });
+    }
+
     if (third === "schedules" && fourth !== undefined && parts[4] === "run" && method === "POST") {
         await app.commands.runSchedule(id, user, fourth);
 

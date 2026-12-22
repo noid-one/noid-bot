@@ -1992,6 +1992,25 @@ export class Commands {
         );
     }
 
+    /** A person lets a routine its bot paused go out again, once they did what it waits for. */
+    async resumeSchedule(id: ConversationId, user: User, scheduleId: string): Promise<void> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        await app.requireDriver(id, user);
+        const schedule = await app.schedules.pause(id, scheduleId, undefined);
+
+        if (schedule === undefined) {
+            throw new HttpError(404, "No such scheduled message");
+        }
+
+        await app.collab.activity(
+            id,
+            user,
+            `resumed the scheduled “${snippet(schedule.text, 60)}”`,
+        );
+    }
+
     /** Send a scheduled message now, without moving its next time: to try a routine, or run it once more. */
     async runSchedule(id: ConversationId, user: User, scheduleId: string): Promise<void> {
         const app = this.#app;
