@@ -154,7 +154,7 @@ export function ArtifactView({ id, version, covering = false, onPick, onClose })
             listed &&
             errors.length > 0 &&
             html`<div class="viewer-errors small" data-part="artifact-errors">
-                <p class="muted">Pi sees these with your next message.</p>
+                <p class="muted">Pi hears of these with your next message.</p>
                 ${errors.map((error) => html`<pre>${error}</pre>`)}
             </div>`
         }
