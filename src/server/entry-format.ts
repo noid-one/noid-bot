@@ -96,6 +96,10 @@ export type CommentsData = {
     name: string;
 };
 
+/** What Pi does with comments: said with them, not in every prompt. */
+const COMMENTS_NOTE =
+    "My comments on this document, each under the passage it is about (document-quote: its text in that version, not my words). Change it with artifact edits where I ask for that, and answer the rest.";
+
 /** Comments as Pi reads them. Neither the title nor a quote can close its tag. */
 export function commentsText(sent: Pick<CommentsData, "artifact" | "title" | "comments">): string {
     const comments = sent.comments.map(
@@ -103,7 +107,7 @@ export function commentsText(sent: Pick<CommentsData, "artifact" | "title" | "co
             `<comment version="${version}">\n<document-quote>${quote.replaceAll("<", "&lt;")}</document-quote>\n${text}\n</comment>`,
     );
 
-    return `<document-comments artifact="${sent.artifact}" title="${attribute(sent.title)}">\n${comments.join("\n")}\n</document-comments>`;
+    return `<document-comments artifact="${sent.artifact}" title="${attribute(sent.title)}">\n${COMMENTS_NOTE}\n${comments.join("\n")}\n</document-comments>`;
 }
 
 /** Only what the person wrote in their comments, none of what they quote. */
