@@ -12,7 +12,77 @@ const COMMENT_MAX = 4_000;
 /** How long a selection stays after it went: on a phone, the tap on Comment takes it away first. */
 const LINGER_MS = 400;
 
+/** The most comments one send carries, as the server takes them (`sentComments`). */
+const COMMENTS = 50;
 const NONE = { list: [], writing: null };
+const KEYS = "pocket.draft.comments.";
+
+// ─── Comments not sent yet ────────────────────────────────────────────────────────
+
+// One copy for this tab, whichever panel shows it, and for the others through storage: a panel with a copy of its own would
+// go on offering what another sent.
+const kept = new Map();
+/** Those on their way, by the same key. */
+const going = new Set();
+const watchers = new Set();
+const redraw = () => watchers.forEach((watcher) => watcher((n) => n + 1));
+
+const read = (key) => {
+    if (!kept.has(key)) {
+        kept.set(key, storedJSON(key) ?? NONE);
+    }
+
+    return kept.get(key);
+};
+
+const keep = (key, next) => {
+    kept.set(key, next);
+    storeJSON(key, next.list.length === 0 && next.writing === null ? null : next);
+    redraw();
+};
+
+addEventListener("storage", ({ key }) => {
+    if (key === null) {
+        kept.clear();
+        redraw();
+    } else if (key.startsWith(KEYS)) {
+        kept.delete(key);
+        redraw();
+    }
+});
+
+/** Send `comments` of `key` as one message, and take them off those kept once they went. */
+async function deliver(key, path, comments, covering) {
+    const plain = comments.map(({ version, quote, text }) => ({ version, quote, text }));
+    // The same comments again, after an answer that got lost, go once: a change to them is another send.
+    const requestId = read(key).requestId ?? uid();
+
+    going.add(key);
+    keep(key, { list: comments, writing: null, requestId });
+
+    try {
+        await api(path, { comments: plain, requestId });
+        const sent = new Set(comments.map((each) => JSON.stringify(each)));
+        const now = read(key);
+
+        // Another tab may have added to them, or taken some away, meanwhile.
+        keep(key, {
+            list: now.list.filter((each) => !sent.has(JSON.stringify(each))),
+            writing: now.writing,
+        });
+
+        if (covering) {
+            notify("info", "Sent to the chat.");
+        }
+    } catch (error) {
+        notify("error", error.message);
+    } finally {
+        going.delete(key);
+        redraw();
+    }
+}
+
+// ─── The page ─────────────────────────────────────────────────────────────────────
 
 /**
  * The page in its frame: `onSelect` hears of the passage selected in it (null: none), and `marks` are highlighted. A
@@ -86,21 +156,25 @@ export function CommentedDocument({
     covering,
     frameKey,
 }) {
-    const key = `pocket.draft.comments.${conversationId}.${id}`;
-    const [kept, setKept] = useState(() => storedJSON(key) ?? NONE);
+    const key = `${KEYS}${conversationId}.${id}`;
+    const [, draw] = useState(0);
     const [selected, setSelected] = useState(null);
-    const [sending, setSending] = useState(false);
     /** Goes up as a comment is written: its passage is not selected any more. */
     const [commented, setCommented] = useState(0);
     const fading = useRef(0);
-    const { list, writing } = kept;
+    const { list, writing } = read(key);
+    const sending = going.has(key);
+    const full = list.length >= COMMENTS;
     const ready = writing !== null && writing.text.trim() !== "";
     const count = list.length + (ready ? 1 : 0);
 
-    const keep = (next) => {
-        setKept(next);
-        storeJSON(key, next.list.length === 0 && next.writing === null ? null : next);
-    };
+    const change = (next) => keep(key, next);
+
+    useEffect(() => {
+        watchers.add(draw);
+
+        return () => watchers.delete(draw);
+    }, []);
 
     const onSelect = (passage) => {
         clearTimeout(fading.current);
@@ -115,40 +189,19 @@ export function CommentedDocument({
     const all = () => (ready ? [...list, { ...writing, text: writing.text.trim() }] : list);
 
     const start = () => {
-        keep({ list, writing: { ...selected, version, text: "" } });
+        change({ list, writing: { ...selected, version, text: "" } });
         setCommented(commented + 1);
     };
 
-    const add = () => ready && keep({ list: all(), writing: null });
+    const add = () => ready && change({ list: all(), writing: null });
 
-    const send = async () => {
-        const comments = all();
-        // The same comments again, after an answer that got lost, go once: a change to them is another send.
-        const requestId = kept.requestId ?? uid();
-
-        keep({ list: comments, writing: null, requestId });
-        setSending(true);
-
-        try {
-            await api(`c/${conversationId}/artifacts/${encodeURIComponent(id)}/comments`, {
-                comments: comments.map(({ version: on, quote, text }) => ({
-                    version: on,
-                    quote,
-                    text,
-                })),
-                requestId,
-            });
-            keep(NONE);
-
-            if (covering) {
-                notify("info", "Sent to the chat.");
-            }
-        } catch (error) {
-            notify("error", error.message);
-        } finally {
-            setSending(false);
-        }
-    };
+    const send = () =>
+        deliver(
+            key,
+            `c/${conversationId}/artifacts/${encodeURIComponent(id)}/comments`,
+            all(),
+            covering,
+        );
 
     const onKeyDown = (event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && ready) {
@@ -156,7 +209,7 @@ export function CommentedDocument({
             void send();
         } else if (event.key === "Escape") {
             event.stopPropagation();
-            keep({ list, writing: null });
+            change({ list, writing: null });
         }
     };
 
@@ -190,7 +243,7 @@ export function CommentedDocument({
                                     class="icon-button"
                                     aria-label="Remove this comment"
                                     disabled=${sending}
-                                    onClick=${() => keep({ list: list.filter((_, at) => at !== index), writing })}
+                                    onClick=${() => change({ list: list.filter((_, at) => at !== index), writing })}
                                 >
                                     <${Icon} name="close" size=${14} />
                                 </button>
@@ -209,7 +262,7 @@ export function CommentedDocument({
                             maxlength=${COMMENT_MAX}
                             value=${writing.text}
                             ref=${(box) => box && !box.dataset.shown && ((box.dataset.shown = "1"), box.focus())}
-                            onInput=${(event) => keep({ list, writing: { ...writing, text: event.currentTarget.value } })}
+                            onInput=${(event) => change({ list, writing: { ...writing, text: event.currentTarget.value } })}
                             onKeyDown=${onKeyDown}
                         ></textarea>
                     </div>`
@@ -217,13 +270,13 @@ export function CommentedDocument({
                 <div class="comment-actions">
                     ${
                         writing !== null
-                            ? html`<button class="button small" onClick=${() => keep({ list, writing: null })}>Cancel</button>
+                            ? html`<button class="button small" onClick=${() => change({ list, writing: null })}>Cancel</button>
                                   <button class="button small" disabled=${!ready} onClick=${add}>Add another</button>`
                             : selected !== null
                               ? html`<span class="comment-passage muted small">“${selected.quote}”</span>
-                                    <button class="button small" disabled=${sending} onClick=${start}>Comment</button>`
+                                    <button class="button small" disabled=${sending || full} title=${full ? `Send these first: ${COMMENTS} go at once` : undefined} onClick=${start}>Comment</button>`
                               : html`<span class="comment-passage muted small">Select text to comment on it</span>
-                                    ${list.length > 0 && html`<button class="button small" disabled=${sending} onClick=${() => keep(NONE)}>Clear</button>`}`
+                                    ${list.length > 0 && html`<button class="button small" disabled=${sending} onClick=${() => change(NONE)}>Clear</button>`}`
                     }
                     ${
                         (writing !== null || list.length > 0) &&

@@ -786,6 +786,7 @@ export class Room {
                 key: item.key,
                 mode: item.mode,
                 ...(item.by === undefined ? {} : { by: item.by }),
+                ...(item.entry === undefined ? {} : { fixed: true }),
                 text: cutQueued(queuedText(item.content, item.entry)),
             })),
             // The branch is read from the repository each time, so one Pi or a person switched to shows on the next update.

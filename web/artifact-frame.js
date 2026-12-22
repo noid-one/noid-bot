@@ -13,6 +13,8 @@ import { html } from "./ui.js";
  */
 export const SANDBOX =
     "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-downloads";
+/** How tall each page in a reply was, by address: shown again, it takes its place at once. */
+const heights = new Map();
 /** How long after a tap in the page it may still send: time for what it does first, such as a request. */
 const TAP_MS = 60_000;
 /** How long errors are gathered before they go to the server: a page that breaks has several at once. */
@@ -111,7 +113,11 @@ export function ArtifactFrame({
     covering = false,
     fit = false,
 }) {
-    const [height, fitHeight, resetFit] = useFitHeight(MIN_HEIGHT * 3, MIN_HEIGHT, MAX_HEIGHT);
+    const [height, fitHeight, resetFit] = useFitHeight(
+        heights.get(address) ?? MIN_HEIGHT * 3,
+        MIN_HEIGHT,
+        MAX_HEIGHT,
+    );
     const ref = useRef(null);
     const port = useRef(null);
     const shows = useRef({});
@@ -263,6 +269,13 @@ export function ArtifactFrame({
             }
         };
     }, []);
+
+    useLayoutEffect(() => {
+        if (fit) {
+            heights.set(address, height);
+            document.dispatchEvent(new Event("pocket:fitted"));
+        }
+    }, [height]);
 
     // Changed by another tab, or by Pi; or this page's own change arrived.
     useEffect(() => {

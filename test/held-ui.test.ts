@@ -17,13 +17,14 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { Browsers } from "../src/server/browser.ts";
 import { findBrowser } from "../src/server/browser/discovery.ts";
 import type { BrowserPage } from "../src/server/browser/page.ts";
 import { VIEWPORTS } from "../src/server/browser/viewport.ts";
 import { HeldDoc } from "../src/server/docs.ts";
+import { COMMENTS_ENTRY } from "../src/server/entry-format.ts";
 import { createHandler } from "../src/server/http.ts";
 
 const chromium = findBrowser();
@@ -73,7 +74,15 @@ before(async () => {
 
     app = await openApp(
         scriptedModel((context) => {
-            const { text } = lastText(context as never);
+            const { role, text } = lastText(context as never);
+
+            if (role !== "toolResult" && text.endsWith("write the plan")) {
+                const plan = { id: "plan", title: "Plan", type: "markdown", content: "Start." };
+
+                return fauxAssistantMessage([fauxToolCall("artifact", plan)], {
+                    stopReason: "toolUse",
+                });
+            }
 
             return text.includes("stream a long answer")
                 ? fauxAssistantMessage([fauxText("word ".repeat(8000))])
@@ -143,3 +152,43 @@ test(
         );
     },
 );
+
+test("held comments on a document are sent as they are, never edited as text", real, async () => {
+    const id = await newSession(app);
+
+    await app.commands.submit(id, owner(app), {
+        text: "write the plan",
+        requestId: crypto.randomUUID(),
+    });
+    await until(() => !app.isBusy(id), "the plan");
+    await app.commands.submit(id, owner(app), {
+        text: "stream a long answer",
+        requestId: crypto.randomUUID(),
+    });
+    await until(() => app.isBusy(id), "the run to start");
+    await app.commands.commentOnArtifact(id, owner(app), "plan", {
+        comments: [{ version: 1, quote: "Start.", text: "when?" }],
+        requestId: crypto.randomUUID(),
+    });
+    await app.commands.abort(id, owner(app));
+    await until(async () => !app.isBusy(id) && (await held(id)).length === 1, "it held");
+    await assert.rejects(
+        app.commands.editHeld(id, owner(app), (await held(id))[0]!.key),
+        /sent or withdrawn as it is/,
+    );
+    assert.equal((await held(id)).length, 1, "still held");
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.navigate(`${base}/s/${id}`);
+    await until(async () => (await bar()) !== null, "the held bar", 20_000);
+    assert.ok(await click("Show"));
+    await until(async () => /when\?/.test((await bar()) ?? ""), "the held list");
+    assert.equal(await click("Edit"), false);
+    assert.ok(await click("Send"));
+    await until(async () => {
+        const conversation = await app.harness.conversation(id, context);
+        const { items } = await conversation!.entries({}, 100, undefined, context);
+
+        return items.some((entry) => entry.kind === COMMENTS_ENTRY);
+    }, "the comments to arrive as comments");
+    await until(() => !app.isBusy(id), "Pi to finish");
+});

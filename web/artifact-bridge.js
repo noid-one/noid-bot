@@ -275,21 +275,30 @@
 
     // ─── Size ─────────────────────────────────────────────────────────────────────
 
-    // How tall the page is, for a frame in a reply that fits it. "fills" says it is as tall as its frame, as a page
-    // sized by it (100vh) is (`useFitHeight`).
+    // How tall the page is, for a frame in a reply that fits it. "fills" says it grew by just what its frame did, as a page
+    // sized by its frame (100vh and a margin) does each time (`useFitHeight`).
+    let last = { frame: innerHeight, height: 0 };
+
     const measure = () => {
-        const { body } = document;
+        const { body, documentElement: root } = document;
 
         if (body === null) {
             return;
         }
 
-        const style = getComputedStyle(body);
-        const height = Math.ceil(
-            body.scrollHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom),
-        );
+        // The root's box holds every margin in it; the body's own height, what runs out of it.
+        const height = Math.ceil(Math.max(root.getBoundingClientRect().height, body.scrollHeight));
 
-        post({ kind: "size", height, fills: height >= innerHeight - 1 });
+        // The same again, by another of its events: "fills" is about a change.
+        if (innerHeight === last.frame && height === last.height) {
+            return;
+        }
+
+        const grown = innerHeight - last.frame;
+        const fills = grown > 0 && Math.abs(height - last.height - grown) <= 1;
+
+        last = { frame: innerHeight, height };
+        post({ kind: "size", height, fills });
     };
 
     if (framed) {
@@ -301,6 +310,7 @@
             measure();
         });
         addEventListener("load", measure);
+        addEventListener("resize", measure);
     }
 
     // ─── Links ────────────────────────────────────────────────────────────────────

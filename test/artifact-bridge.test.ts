@@ -399,7 +399,8 @@ test("comments are their person's words, and what they quote is not", async () =
     );
     const run = await runSoFar(app, id, "x");
 
-    assert.deepEqual([run.byOwner, run.outside], [true, false]);
+    // The person asked, but the document's words came along: they may be someone else's.
+    assert.deepEqual([run.byOwner, run.outside], [true, true]);
     const shown = await app.transcripts.fullEntry(id, Number(sent[0]!.id));
 
     assert.equal(shown?.kind === "user" && shown.text, "make this shorter\ntwo weeks");
@@ -444,6 +445,7 @@ test("the bridge goes after a doctype and leaves the page's text as it is", () =
         "<!-- x -->\n<!DOCTYPE html><script>B</script><title>t</title>",
     );
     assert.equal(withBridge("<p>hi</p>", "B"), "<script>B</script><p>hi</p>");
+    assert.equal(withBridge("<p>hi</p>", "B", true), "<!doctype html><script>B</script><p>hi</p>");
     // Many comments and no doctype: one pattern for them all would take hours here.
     const many = `${"<!-- x --> ".repeat(5_000)}<p>hi</p>`;
 
@@ -883,6 +885,75 @@ test(
     },
 );
 
+for (const [name, content, height] of [
+    [
+        "without a doctype that shrinks",
+        `<style>body{margin:0}div{height:500px}</style><div></div>
+        <script>setTimeout(() => (document.querySelector("div").style.height = "90px"), 400)</script>`,
+        90,
+    ],
+    [
+        "whose first and last margins stick out of its body",
+        `<!doctype html><style>body{margin:0}h2{margin:40px 0;height:100px}</style><h2>x</h2>`,
+        180,
+    ],
+    [
+        "as tall as its frame and a bit",
+        `<!doctype html><style>body{margin:0;padding:10px 0;min-height:100vh}</style>x`,
+        undefined,
+    ],
+] as const) {
+    test(`a page ${name} gets a height that holds it`, real, async () => {
+        const id = await newSession(app);
+
+        await publish(id, content, { inline: true });
+        await show(id);
+        await until(async () => (await cards()).frames === 1, "the page", 20_000);
+
+        if (height === undefined) {
+            await wait(2_500);
+            assert.ok((await cards()).height < 400, "it does not grow without end");
+        } else {
+            await until(async () => (await cards()).height === height, `${height} px`, 8_000);
+        }
+    });
+}
+
+/** How far above its end the chat is. */
+const gap = () =>
+    inPage<number>(`
+        const box = document.querySelector(".scroller");
+
+        return JSON.stringify(box.scrollHeight - box.scrollTop - box.clientHeight);
+    `);
+const TALL = `<!doctype html><style>body{margin:0}div{height:850px}</style><div></div>`;
+
+test("a tall page above a long answer leaves the chat at its end, each time", real, async () => {
+    const id = await newSession(app);
+
+    await publish(id, TALL, { inline: true });
+    await say(app, id, "a long line to answer\n\n".repeat(8));
+
+    for (let round = 0; round < 6; round++) {
+        await show(id);
+        await until(async () => (await cards()).height === 850, "the page at its height", 20_000);
+        await wait(300);
+        assert.ok((await gap()) <= 2, `round ${round}: ${await gap()} px above the end`);
+    }
+});
+
+test("a page that grows once the answer is there leaves the chat at its end", real, async () => {
+    const id = await newSession(app);
+    const grows = `setTimeout(() => (document.querySelector("div").style.height = "800px"), 2000)`;
+
+    await show(id);
+    await publish(id, `${TALL.replace("850", "100")}<script>${grows}</script>`, { inline: true });
+    await until(async () => (await cards()).height === 100, "the page, small", 20_000);
+    await until(async () => (await cards()).height === 800, "it to grow", 10_000);
+    await wait(300);
+    assert.ok((await gap()) <= 2, `${await gap()} px above the end`);
+});
+
 // ─── Comments ─────────────────────────────────────────────────────────────────────
 
 /** Select a line of the document with a real drag over it, from past the panel's edge (it resizes it). */
@@ -971,6 +1042,97 @@ for (const [name, viewport] of [
         await idle(id);
     });
 }
+
+/** Comments kept in this browser and not sent, as someone left them, or as another tab says they are now. */
+const leave = (id: ConversationId, texts: string[], tell = false) =>
+    page.evaluate(`
+        const key = "pocket.draft.comments.${id}.seats";
+        const list = ${JSON.stringify(texts)}.map((text) => ({ version: 1, quote: "Then", start: 0, end: 4, text }));
+
+        if (list.length === 0) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify({ list, writing: null }));
+        if (${tell}) dispatchEvent(new StorageEvent("storage", { key }));
+    `);
+const saidSoFar = async (id: ConversationId) =>
+    (await entries(id))
+        .filter((entry) => entry.kind === COMMENTS_ENTRY)
+        .flatMap((entry) =>
+            (entry.data as { comments: { text: string }[] }).comments.map((each) => each.text),
+        );
+
+test("comments go once: a panel opened again while they are sent offers none", real, async () => {
+    const id = await documentSession();
+
+    await show(id);
+    await leave(id, ["one", "two"]);
+    await openPage(id);
+    await until(async () => (await tray()).includes("Send 2 comments"), "both");
+    await page.evaluate(`
+        const real = window.fetch;
+
+        window.fetch = async (...args) => {
+            if (String(args[0]?.url ?? args[0]).includes("/comments")) await new Promise((go) => setTimeout(go, 3000));
+
+            return real(...args);
+        };
+    `);
+    await press("Send 2 comments");
+    await page.evaluate(
+        `document.querySelector('.artifact-panel [aria-label^="Close"], [data-part="artifact-panel"] [aria-label^="Close"]').click()`,
+    );
+    await until(async () => (await tray()) === "", "the panel to close");
+    await page.evaluate(`document.querySelector(".artifact-link").click()`);
+    await until(async () => (await tray()).includes("Sending"), "them on their way");
+    assert.equal(
+        await inPage<boolean>(
+            `return JSON.stringify([...document.querySelectorAll('[aria-label="Remove this comment"]')].every((each) => each.disabled))`,
+        ),
+        true,
+    );
+    await until(async () => (await tray()).startsWith("Select text"), "nothing left", 10_000);
+    assert.deepEqual(await saidSoFar(id), ["one", "two"]);
+    await idle(id);
+});
+
+test("comments another tab sent or added are what this one shows", real, async () => {
+    const id = await documentSession();
+
+    await show(id);
+    await leave(id, ["one"]);
+    await openPage(id);
+    await until(async () => (await tray()).includes("one"), "the first");
+    await leave(id, ["one", "two"], true);
+    await until(async () => (await tray()).includes("Send 2 comments"), "the other tab's");
+    await leave(id, [], true);
+    await until(async () => (await tray()).startsWith("Select text"), "none left");
+});
+
+test("no more comments are taken than one send carries", real, async () => {
+    const id = await documentSession("We start on Monday.");
+
+    await show(id);
+    await leave(
+        id,
+        Array.from({ length: 50 }, (_, at) => `c${at}`),
+    );
+    await openPage(id);
+    await until(async () => (await tray()).includes("Send 50 comments"), "all of them");
+    await wait(1_500);
+    await until(async () => {
+        await selectLine(48);
+
+        return /start on Monday/.test(await tray());
+    }, "the passage");
+    assert.equal(
+        await inPage<boolean>(
+            `return JSON.stringify([...document.querySelectorAll(".comments button")].find((each) => each.textContent.trim() === "Comment").disabled)`,
+        ),
+        true,
+    );
+    await press("Send 50 comments");
+    await until(async () => (await saidSoFar(id)).length === 50, "all of them sent");
+    await idle(id);
+});
 
 for (const [name, content, more] of [
     ["document", `[a link](LINK)`, { type: "markdown" }],

@@ -114,9 +114,10 @@ export const RUN_FRAME = `<!doctype html><html><head><meta charset="utf-8"><meta
 
 /**
  * An HTML artifact with the bridge (`web/artifact-bridge.js`: `pi.send`, `pi.state`, its errors) before its own scripts:
- * after a leading doctype, as one before it would put the page in quirks mode. The stored HTML is unchanged.
+ * after a leading doctype, as one before it would put the page in quirks mode. The stored HTML is unchanged. `inline`: in a
+ * reply, a page without a doctype gets one, as in quirks mode it is never less tall than its frame.
  */
-export function withBridge(page: string, bridge: string): string {
+export function withBridge(page: string, bridge: string, inline = false): string {
     const blank = /\s*/y;
     let start = 0;
 
@@ -138,7 +139,7 @@ export function withBridge(page: string, bridge: string): string {
     doctype.lastIndex = start;
     const at = doctype.test(page) ? doctype.lastIndex : 0;
 
-    return `${page.slice(0, at)}<script>${bridge}</script>${page.slice(at)}`;
+    return `${inline && at === 0 ? "<!doctype html>" : ""}${page.slice(0, at)}<script>${bridge}</script>${page.slice(at)}`;
 }
 
 export async function artifact(
@@ -196,7 +197,7 @@ export async function artifact(
     return send(
         response,
         200,
-        withBridge(found.content, bridge),
+        withBridge(found.content, bridge, query.has("inline")),
         "text/html; charset=utf-8",
         headers,
     );

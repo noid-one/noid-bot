@@ -1612,7 +1612,7 @@ function InlinePage({ conversationId, made }) {
         </button>`;
     }
 
-    const address = addressOf(conversationId, artifact.id, newest.version);
+    const address = `${addressOf(conversationId, artifact.id, newest.version)}?inline`;
 
     return html`<div class="inline-page" data-part="inline-page">
         <div class="inline-page-head">
@@ -3201,12 +3201,17 @@ export function Transcript() {
         const gliding = () =>
             touching ||
             (performance.now() - released < GLIDE_MS && performance.now() - moved < 100);
-        const observer = new ResizeObserver(() => {
+
+        const stay = () => {
             if (stick.current && !gliding()) {
                 element.scrollTop = element.scrollHeight;
             }
-        });
+        };
 
+        const observer = new ResizeObserver(stay);
+
+        // A page in a reply took its height (`artifact-frame.js`).
+        document.addEventListener("pocket:fitted", stay);
         element.addEventListener("touchstart", down, { passive: true });
         element.addEventListener("touchend", up, { passive: true });
         element.addEventListener("touchcancel", up, { passive: true });
@@ -3215,6 +3220,7 @@ export function Transcript() {
 
         return () => {
             observer.disconnect();
+            document.removeEventListener("pocket:fitted", stay);
             element.removeEventListener("touchstart", down);
             element.removeEventListener("touchend", up);
             element.removeEventListener("touchcancel", up);

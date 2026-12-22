@@ -162,6 +162,6 @@ Not ported: Design mode (it needs the 0.23 artifact bridge, public links, plan m
 **2026-12-22, comments on Markdown artifacts and pages in a reply, on branch `feat/artifact-comments`.** The first is Roam's `markdown-documents` (select, comment, send several at once); the second is pi-pocket's `inline: true` for `artifact`, on the bridge above (`web/artifact-comments.js`, `web/document-bridge.js`, `InlinePage` in `web/transcript.js`). Different on purpose:
 
 - A comment quotes a version, which never changes, so nothing tracks where its passage went: Roam's documents are edited live, and most of its code is for that.
-- The page only says what is selected; the comment is typed in the app. So it is its person's words (`pocket.artifact-comments`), and the quote never is: a Markdown page can hold scripts.
+- The page only says what is selected; the comment is typed in the app. So it is its person's words (`pocket.artifact-comments`), and the quote never is: a Markdown page can hold scripts. A run they start counts as having read something from outside, and held ones are not edited as text.
 - A page in a reply runs at once, without pi-pocket's Run, as one Pi opens beside the chat does; only an artifact's last card runs.
 - Links in an artifact open a tab. They left a broken page before, as the app keeps other sites out of its frames.

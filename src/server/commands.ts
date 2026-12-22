@@ -1795,6 +1795,11 @@ export class Commands {
             throw new HttpError(403, "Only its sender can edit a held message.");
         }
 
+        // As text, what a page sent or a comment quotes would come back as this person's own words.
+        if (item.entry !== undefined) {
+            throw new HttpError(409, "What came from an artifact is sent or withdrawn as it is.");
+        }
+
         await this.#unhold(id, key);
         const [written, files] = splitAttachments(
             userContent({ content: item.content as unknown as UserInput }).text.replace(

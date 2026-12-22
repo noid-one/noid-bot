@@ -173,8 +173,7 @@ export default function createArtifacts(host: PocketHost) {
                 ),
                 edits: opt(
                     arr(obj({ oldText: str(), newText: str() }, { open: true }), {
-                        description:
-                            "Exact, unique replacements on the latest version.",
+                        description: "Exact, unique replacements on the latest version.",
                     }),
                 ),
                 inline: opt(bool({ description: "HTML only: run it in your reply." })),

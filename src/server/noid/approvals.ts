@@ -442,6 +442,9 @@ export async function runSoFar(
         }
 
         if (entry.kind === "pi.user" || entry.kind === COMMENTS_ENTRY) {
+            // Comments are their person's words, but quote a document, which can hold what someone else wrote.
+            outside ||= entry.kind === COMMENTS_ENTRY;
+
             return {
                 byOwner: ownerId !== undefined && written[String(entry.id)] === ownerId,
                 outside,
