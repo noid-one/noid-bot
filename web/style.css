@@ -7679,6 +7679,117 @@ div.group-head {
     font: 12.5px/1.5 var(--mono);
 }
 
+/* Comments on a Markdown artifact: a passage of it, and what someone says about it. */
+.comment-said {
+    flex: 1;
+    min-width: 0;
+}
+
+.prompt-body > .comment-said {
+    margin-top: 8px;
+}
+
+:is(.comment-said, .comment-form) blockquote {
+    margin: 0;
+    padding-left: 10px;
+    max-height: 4.5em;
+    overflow: auto;
+    border-left: 2px solid var(--accent-line);
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+}
+
+.comment-said p {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Those not sent yet, under the page. */
+.comments {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 55%;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--hair);
+}
+
+.comment-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.comment-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 0;
+}
+
+.comment-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.comment-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-height: 28px;
+}
+
+.comment-passage {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A page at work in a reply (`InlinePage`), as tall as it is. */
+.inline-page {
+    margin: 8px 0;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-card);
+    overflow: hidden;
+}
+
+.inline-page-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--hair);
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.inline-page-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.inline-page iframe {
+    display: block;
+    width: 100%;
+    border: 0;
+    background: Canvas;
+}
+
 /* A drag of a pane's edge goes on over a page's frame, which would otherwise take the pointer. */
 :root.resizing iframe {
     pointer-events: none;

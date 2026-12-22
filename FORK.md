@@ -158,3 +158,10 @@ Not ported: Design mode (it needs the 0.23 artifact bridge, public links, plan m
 - Focus a page's script takes from the message box goes back, at once while someone types. A page that takes it 1 to 5 seconds after the last key or click keeps it until those 5 seconds are over: until then nothing tells it from a click in the page.
 - The page's network stays as it was (any address), where Roam's allows https alone.
 - Left out: presence, `run` (Pi's code in an open page), and widgets outside a conversation, which are for several people at once.
+
+**2026-12-22, comments on Markdown artifacts and pages in a reply, on branch `feat/artifact-comments`.** The first is Roam's `markdown-documents` (select, comment, send several at once); the second is pi-pocket's `inline: true` for `artifact`, on the bridge above (`web/artifact-comments.js`, `web/document-bridge.js`, `InlinePage` in `web/transcript.js`). Different on purpose:
+
+- A comment quotes a version, which never changes, so nothing tracks where its passage went: Roam's documents are edited live, and most of its code is for that.
+- The page only says what is selected; the comment is typed in the app. So it is its person's words (`pocket.artifact-comments`), and the quote never is: a Markdown page can hold scripts.
+- A page in a reply runs at once, without pi-pocket's Run, as one Pi opens beside the chat does; only an artifact's last card runs.
+- Links in an artifact open a tab. They left a broken page before, as the app keeps other sites out of its frames.

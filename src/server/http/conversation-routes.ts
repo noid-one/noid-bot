@@ -242,6 +242,12 @@ export async function conversationRoutes(
 
             return json(response, 200, { ok: true });
         }
+
+        if (what === "comments" && method === "POST") {
+            await app.commands.commentOnArtifact(id, user, fourth, await readJson(request));
+
+            return json(response, 200, { ok: true });
+        }
     }
 
     if (third === "schedules" && fourth === undefined && method === "POST") {

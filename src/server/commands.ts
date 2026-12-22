@@ -54,13 +54,16 @@ import {
 import {
     ARTIFACT_SEND_ENTRY,
     artifactSendText,
+    COMMENTS_ENTRY,
+    type CommentsData,
+    commentsText,
     ATTACHMENTS_HEADING,
     FILE_BLOCK,
     FROM_PREFIX,
     NOTE_ENTRY,
     splitAttachments,
 } from "./entry-format.ts";
-import { htmlArtifact, sentJson } from "./artifact-state.ts";
+import { artifactOf, htmlArtifact, sentComments, sentJson } from "./artifact-state.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { homePath } from "./paths.ts";
 import { mentionedPaths, viewFile } from "./files.ts";
@@ -995,20 +998,62 @@ export class Commands {
             name: user.name,
         };
 
-        // As a message (`submit`): one sent during a Stop goes in after it.
-        await this.stopped(id);
+        await this.#submitEntry(id, conversation, {
+            content: this.messageText(user, artifactSendText(data)),
+            entry: { kind: ARTIFACT_SEND_ENTRY, data },
+            requestId: requestFor(
+                user.id,
+                `page-${artifact}-${clientKey(optionalText(request.requestId, "requestId") ?? "")}`,
+            ),
+        });
+    }
 
+    /**
+     * Send `user`'s comments on a Markdown artifact for Pi to answer, as Pi Roam's documents do. They are their own words
+     * (`ownRequest`), typed in the app; the passages they quote are not (`COMMENTS_ENTRY`).
+     */
+    async commentOnArtifact(
+        id: ConversationId,
+        user: User,
+        artifact: string,
+        request: { comments?: unknown; requestId?: unknown },
+    ): Promise<void> {
+        const app = this.#app;
+        const { conversation } = await this.#taking(id, user);
+        const meta = artifactOf(
+            (await app.harness.snapshot(ArtifactsDoc, id, context))?.items as
+                Record<string, ArtifactMeta> | undefined,
+            artifact,
+            "markdown",
+        );
+        const data: CommentsData = {
+            artifact,
+            title: meta.title,
+            comments: sentComments(request.comments, meta),
+            by: user.id,
+            name: user.name,
+        };
+
+        await this.#submitEntry(id, conversation, {
+            content: this.messageText(user, commentsText(data)),
+            entry: { kind: COMMENTS_ENTRY, data },
+            requestId: ownRequest(
+                user.id,
+                clientKey(optionalText(request.requestId, "requestId") ?? ""),
+            ),
+        });
+        await app.botMail.personWrote(id);
+    }
+
+    /** Put in a message kept as an entry of its own kind, as `submit` does: one sent during a Stop goes in after it. */
+    async #submitEntry(
+        id: ConversationId,
+        conversation: Awaited<ReturnType<PocketApp["conversation"]>>,
+        message: { content: string; entry: { kind: string; data: JsonValue }; requestId: string },
+    ): Promise<void> {
+        await this.stopped(id);
         const submission = await conversation.submit(
-            {
-                type: "input",
-                content: this.messageText(user, artifactSendText(data)),
-                entry: { kind: ARTIFACT_SEND_ENTRY, data },
-                whenBusy: "followUp",
-                requestId: requestFor(
-                    user.id,
-                    `page-${artifact}-${clientKey(optionalText(request.requestId, "requestId") ?? "")}`,
-                ),
-            },
+            { type: "input", whenBusy: "followUp", ...message },
             context,
         );
 

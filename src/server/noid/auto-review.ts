@@ -15,6 +15,7 @@ import {
 import { AuthorsDoc, rebased } from "../docs.ts";
 import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
+import { COMMENTS_ENTRY, type CommentsData, commentWords } from "../entry-format.ts";
 import { snippet } from "../projection.ts";
 import { recordUsage } from "../titles.ts";
 import type { BotProfile } from "./bots.ts";
@@ -313,8 +314,20 @@ const EARLIER_WINDOW_MS = 2 * 60 * 60 * 1000;
 const MAX_EARLIER = 300;
 
 /** A user entry's words and when it was written. */
-function wordsOf(entry: { model?: readonly unknown[] }): { text: string; at: number } {
+function wordsOf(entry: { kind: string; data?: unknown; model?: readonly unknown[] }): {
+    text: string;
+    at: number;
+} {
     const message = entry.model?.[0] as { content?: unknown; timestamp?: number } | undefined;
+
+    // Without what they quote: a document's text is not theirs.
+    if (entry.kind === COMMENTS_ENTRY) {
+        return {
+            text: `(comments on a document) ${commentWords(entry.data as CommentsData)}`,
+            at: message?.timestamp ?? 0,
+        };
+    }
+
     const content = message?.content;
     const text =
         typeof content === "string"
@@ -346,7 +359,9 @@ async function ownerWords(
     const conversation = await app.harness.conversation(root, context);
     const page = await conversation?.entries({}, TASK_LOOKBACK, undefined, context);
     const owned = (page?.items ?? []).filter(
-        (entry) => entry.kind === "pi.user" && written[String(entry.id)] === ownerId,
+        (entry) =>
+            (entry.kind === "pi.user" || entry.kind === COMMENTS_ENTRY) &&
+            written[String(entry.id)] === ownerId,
     );
     const [newest, ...before] = owned.map(wordsOf);
 

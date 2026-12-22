@@ -65,17 +65,54 @@ export type ArtifactSendData = {
     name: string;
 };
 
+/** Text as an attribute of a tag Pi reads. */
+const attribute = (text: string) =>
+    text.replace(/[&"<>\s]/g, (each) => (/\s/.test(each) ? " " : `&#${each.charCodeAt(0)};`));
+
 /** What a page sent as Pi reads it. Neither the title nor the value can close the tag. */
 export function artifactSendText(sent: ArtifactSendData): string {
-    const attribute = (text: string) =>
-        text.replace(/[&"<>\s]/g, (each) => (/\s/.test(each) ? " " : `&#${each.charCodeAt(0)};`));
-
     return `<artifact-send artifact="${sent.artifact}" title="${attribute(sent.title)}" version="${sent.version}">\n${sent.json.replaceAll("<", "\\u003c")}\n</artifact-send>`;
 }
 
 /** What a page sent as one line for people: a queued message, a peek, a search. */
 export const artifactSendLine = (sent: Pick<ArtifactSendData, "title" | "json">) =>
     `${sent.title}: ${sent.json}`;
+
+/**
+ * The entry kind of someone's comments on a Markdown artifact, sent together. Their words are theirs, as in `pi.user`;
+ * the passages they quote are the document's, so whatever reads a person's words reads `commentWords`.
+ */
+export const COMMENTS_ENTRY = "pocket.artifact-comments";
+
+/** One comment: the passage it is about, as the version it was made on shows it, and what they wrote. */
+export type ArtifactComment = { version: number; quote: string; text: string };
+
+/** What that entry holds. */
+export type CommentsData = {
+    artifact: string;
+    title: string;
+    comments: ArtifactComment[];
+    by: string;
+    name: string;
+};
+
+/** Comments as Pi reads them. Neither the title nor a quote can close its tag. */
+export function commentsText(sent: Pick<CommentsData, "artifact" | "title" | "comments">): string {
+    const comments = sent.comments.map(
+        ({ version, quote, text }) =>
+            `<comment version="${version}">\n<document-quote>${quote.replaceAll("<", "&lt;")}</document-quote>\n${text}\n</comment>`,
+    );
+
+    return `<document-comments artifact="${sent.artifact}" title="${attribute(sent.title)}">\n${comments.join("\n")}\n</document-comments>`;
+}
+
+/** Only what the person wrote in their comments, none of what they quote. */
+export const commentWords = (sent: Pick<CommentsData, "comments">) =>
+    sent.comments.map(({ text }) => text).join("\n");
+
+/** Comments as people read them in one text: a queued message, a peek, a search. */
+export const commentsLine = (sent: Pick<CommentsData, "title" | "comments">) =>
+    `${sent.title}: ${sent.comments.map(({ quote, text }) => `“${quote}” ${text}`).join("\n")}`;
 
 /** What a command's entry holds. */
 export type ShellData = {

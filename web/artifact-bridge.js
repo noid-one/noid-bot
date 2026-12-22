@@ -273,6 +273,57 @@
         }
     };
 
+    // ─── Size ─────────────────────────────────────────────────────────────────────
+
+    // How tall the page is, for a frame in a reply that fits it. "fills" says it is as tall as its frame, as a page
+    // sized by it (100vh) is (`useFitHeight`).
+    const measure = () => {
+        const { body } = document;
+
+        if (body === null) {
+            return;
+        }
+
+        const style = getComputedStyle(body);
+        const height = Math.ceil(
+            body.scrollHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom),
+        );
+
+        post({ kind: "size", height, fills: height >= innerHeight - 1 });
+    };
+
+    if (framed) {
+        const sizes = new ResizeObserver(measure);
+
+        sizes.observe(document.documentElement);
+        addEventListener("DOMContentLoaded", () => {
+            sizes.observe(document.body);
+            measure();
+        });
+        addEventListener("load", measure);
+    }
+
+    // ─── Links ────────────────────────────────────────────────────────────────────
+
+    // A link opens a tab: the app keeps other sites out of its frames, so following one here would leave a broken page.
+    addEventListener(
+        "click",
+        (event) => {
+            const link = event.target.closest?.("a[href]");
+
+            if (
+                framed &&
+                link &&
+                /^https?:/i.test(link.getAttribute("href")) &&
+                link.target === ""
+            ) {
+                link.target = "_blank";
+                link.rel = "noopener";
+            }
+        },
+        true,
+    );
+
     // Configurable and writable: a page with a `const pi = Math.PI` of its own keeps it.
     Object.defineProperty(window, "pi", {
         value: Object.freeze({ send, state }),
