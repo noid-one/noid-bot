@@ -9,9 +9,9 @@ if (major < 22 || (major === 22 && minor < 19)) {
     process.exit(1);
 }
 
-// The first release of each line with the October 21, 2026 security fixes (TLS hostname checks, Brotli,
-// dns.resolve). Older ones still run, with a warning; a line not listed here gets none.
-const patched = { 22: [23, 4], 24: [22, 1], 26: [12, 1] };
+// The first release of each line with the December 9, 2026 security fixes, and on 26 the December 17 fix of JSON.parse
+// (CVE-2026-143945). Older ones still run, with a warning; a line not listed here gets none.
+const patched = { 22: [24, 0], 24: [24, 0], 26: [15, 1] };
 const patch = Number(process.versions.node.split(".")[2]);
 const fixed = patched[major];
 
