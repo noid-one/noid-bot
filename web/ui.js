@@ -648,15 +648,40 @@ export function Markdown({
     useEffect(() => mountMath(root.current));
 
     // Growing text, block by block (`liveBlocks`); a whole page is fenced as one block (`fencePage`), as before.
-    if (!cache && fencePage(text) === text) {
+    const selection = cache && live.current && getSelection();
+    const selected =
+        selection?.rangeCount &&
+        !selection.isCollapsed &&
+        selection.getRangeAt(0).intersectsNode(root.current);
+    let parts;
+    let blocks;
+
+    if ((!cache || selected) && fencePage(text) === text) {
         const settings = `${markdownRevision()}\u0000${conversationId ?? ""}\u0000${base ?? ""}\u0000${breaks}`;
 
-        if (live.current?.settings !== settings) {
+        if (!cache && live.current?.settings !== settings) {
             live.current = { settings, kept: new Map() };
         }
 
-        const blocks = liveBlocks(text, conversationId, base, breaks, live.current.kept);
+        if (live.current?.settings === settings) {
+            blocks = liveBlocks(text, conversationId, base, breaks, live.current.kept);
 
+            if (cache) {
+                parts = markdownParts(text, conversationId, true, base, breaks);
+
+                if (
+                    parts.length !== 1 ||
+                    parts[0].kind !== undefined ||
+                    parts[0].html !==
+                        blocks.flatMap(({ parts }) => parts.map((part) => part.html)).join("")
+                ) {
+                    blocks = null;
+                }
+            }
+        }
+    }
+
+    if (blocks) {
         return html`<div
             key=${markdownRevision()}
             ref=${root}
@@ -665,13 +690,13 @@ export function Markdown({
             ${blocks.flatMap(({ key, parts }) =>
                 parts
                     .filter((part) => part.kind !== undefined || part.html.trim() !== "")
-                    .map((part, index) => drawPart(part, `${key}.${index}`, true)),
+                    .map((part, index) => drawPart(part, `${key}.${index}`, !cache)),
             )}
         </div>`;
     }
 
     live.current = null;
-    const parts = markdownParts(text, conversationId, cache, base, breaks);
+    parts ??= markdownParts(text, conversationId, cache, base, breaks);
 
     if (parts.length === 1 && parts[0].kind === undefined) {
         return html`<div

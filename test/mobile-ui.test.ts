@@ -783,3 +783,86 @@ test(
         );
     },
 );
+
+test("finishing streamed Markdown keeps a selection across unchanged blocks", real, async () => {
+    await fresh();
+    await goTo(first);
+    const kept = await inPage<boolean[]>(`
+        const { h, render } = await import("preact");
+        const { Markdown } = await import("/ui.js");
+        const box = document.body.appendChild(document.createElement("div"));
+        const selection = getSelection();
+        const draw = (text, cache, conversationId = 1) =>
+            render(h(Markdown, { text, cache, conversationId }), box);
+        const text = "Take the **ridge**.\\n\\nUse the *boardwalk*.\\n\\nReturn by";
+        const results = [];
+        for (const backwards of [false, true]) {
+            draw(text, false);
+            const start = box.querySelector("strong").firstChild;
+            const end = box.querySelector("em").firstChild;
+            const [anchor, focus] = backwards ? [end, start] : [start, end];
+            selection.setBaseAndExtent(anchor, 1, focus, 3);
+            const selected = selection.toString();
+            draw(text + " noon.", true);
+            results.push(selected.length > 0 && selection.toString() === selected &&
+                selection.anchorNode === anchor && selection.focusNode === focus &&
+                box.textContent.includes("noon."));
+        }
+        draw("See [map][link].", false);
+        selection.selectAllChildren(box.querySelector("p"));
+        draw("See [map][link].\\n\\n[link]: https://example.org/", true);
+        results.push(box.querySelector("a")?.textContent === "map");
+        draw(text, false);
+        selection.selectAllChildren(box.querySelector("strong"));
+        draw(text, true, 2);
+        results.push(selection.isCollapsed && !box.querySelector(".md-part"));
+        render(null, box);
+        box.remove();
+        return JSON.stringify(results);
+    `);
+
+    assert.deepEqual(kept, [true, true, true, true]);
+});
+
+test(
+    "a view that gets shorter keeps following the end; a reader who scrolls up stops it",
+    real,
+    async () => {
+        const id = await newSession(app);
+
+        await say(app, id, Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n\n"));
+        await fresh();
+        await goTo(id);
+        await until(
+            async () =>
+                (await inPage<number>(
+                    `return JSON.stringify(document.querySelector(".scroller")?.scrollHeight ?? 0)`,
+                )) > 1500,
+            "the long reply",
+        );
+        const [shorter, up] = await inPage<[number, number]>(`
+        const box = document.querySelector(".scroller");
+        const gap = () => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight);
+        const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+
+        box.scrollTop = box.scrollHeight;
+        await frames(3);
+        // The keyboard opens: the view is shorter before the scroll event of the last follow arrives.
+        box.style.flex = "none";
+        box.style.height = "250px";
+        box.dispatchEvent(new Event("scroll"));
+        await frames(5);
+        const shorter = gap();
+
+        box.scrollTop -= 400;
+        await frames(3);
+        box.style.height = "200px";
+        await frames(5);
+
+        return JSON.stringify([shorter, gap()]);
+    `);
+
+        assert.ok(shorter < 60, `it followed: ${shorter} px from the end`);
+        assert.ok(up > 300, `it stayed where the reader went: ${up} px from the end`);
+    },
+);

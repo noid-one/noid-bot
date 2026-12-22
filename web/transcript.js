@@ -2965,6 +2965,7 @@ export function Transcript() {
     const { view, missing, history, transcriptFrom } = store.state;
     const scroller = useRef(null);
     const stick = useRef(true);
+    const lastTop = useRef(0);
     /** A jump to a message is under way: the reader has not scrolled or tapped since. */
     const jumping = useRef(false);
     /** Distance from the bottom to restore after rows are added above, so the reader stays in place. */
@@ -3179,8 +3180,12 @@ export function Transcript() {
 
     const onScroll = () => {
         const element = scroller.current;
-        const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 60;
+        // A follow's own scroll can arrive after the view got shorter: a larger gap alone is not the reader scrolling up.
+        const following = stick.current && element.scrollTop >= lastTop.current;
+        const atBottom =
+            following || element.scrollHeight - element.scrollTop - element.clientHeight < 60;
 
+        lastTop.current = element.scrollTop;
         stick.current = atBottom && !jumping.current;
 
         if (showJump === atBottom) {
