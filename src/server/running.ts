@@ -7,7 +7,7 @@ import { type ConversationId, LiveDoc, type TaskGraphNode } from "@earendil-work
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { ARTIFACT_SEND_ENTRY, COMMENTS_ENTRY } from "./entry-format.ts";
-import { projectEntry, saidText } from "./projection.ts";
+import { projectEntry, shownText } from "./projection.ts";
 import { FollowsDoc, RepoWatchesDoc, ScheduleDoc, SubagentsDoc, WatchDoc } from "./docs.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
@@ -382,7 +382,7 @@ async function lastPrompt(app: PocketApp, id: ConversationId): Promise<BoardProm
             const shown = projectEntry(entry);
 
             if (shown?.kind === "user") {
-                const text = saidText(shown);
+                const text = shownText(shown);
 
                 prompt = {
                     text: text.length > PROMPT_CHARS ? `${text.slice(0, PROMPT_CHARS - 1)}…` : text,

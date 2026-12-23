@@ -45,6 +45,7 @@ import { createHandler } from "../src/server/http.ts";
 import { withBridge } from "../src/server/http/artifacts.ts";
 import { runSoFar } from "../src/server/noid/approvals.ts";
 import { taskOf } from "../src/server/noid/auto-review.ts";
+import { entryText, peekLines, projectEntry, shownText } from "../src/server/projection.ts";
 
 const chromium = findBrowser();
 const real = {
@@ -181,6 +182,22 @@ test("what a page sends starts a run, once, marked as the page's, and shows as i
         '{"seat":"12A"}',
         { id: "seats", title: "Seats", version: 1, by: owner(app).id },
     ]);
+});
+
+test("previews and quotes of a send are in words, and a bot still reads it exactly", async () => {
+    const id = await sessionWith("<p>seats</p>");
+
+    await send(id, { choice: "window", seatRow: 12 });
+    await idle(id);
+    const entry = (await entries(id)).find((each) => each.kind === ARTIFACT_SEND_ENTRY)!;
+    const shown = projectEntry(entry)!;
+
+    assert.equal(entryText(shown, shownText), "Seats: window · Seat row: 12");
+    assert.equal(entryText(shown), 'Seats: {"choice":"window","seatRow":12}');
+    assert.deepEqual(
+        peekLines([shown], { slots: [] } as never).map((line) => line.kind === "user" && line.text),
+        ["Seats: window · Seat row: 12"],
+    );
 });
 
 test("no check takes what a page sent for the owner's words", async () => {
@@ -890,6 +907,57 @@ test(
         await until(async () => (await look()).panel, "the page to open");
     },
 );
+
+test("what a page sent shows in words, and as Pi got it when asked", real, async () => {
+    const id = await sessionWith("<p>seats</p>");
+    const answers = Object.fromEntries(
+        Array.from({ length: 8 }, (_, n) => [`answer${n}`, `a${n}`]),
+    );
+
+    await send(id, { choice: "go home", at: new Date().toISOString() });
+    await idle(id);
+    await send(id, { ...answers, answer0: "x".repeat(400) });
+    await idle(id);
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.navigate(`${base}/s/${id}`);
+    const sent = () =>
+        inPage<{ text: string; rows: number; data: string | null; buttons: string[] }[]>(`
+            return JSON.stringify([...document.querySelectorAll(".sent-value")].map((each) => ({
+                text: each.querySelector(".sent-main, dd")?.textContent,
+                rows: each.querySelectorAll("dt").length,
+                data: each.querySelector("pre")?.textContent ?? null,
+                buttons: [...each.querySelectorAll("button")].map((button) => button.textContent.trim()),
+            })));
+        `);
+    const press = (row: number, button: number) =>
+        page.evaluate(
+            `document.querySelectorAll(".sent-value")[${row}].querySelectorAll("button")[${button}].click()`,
+        );
+
+    await until(async () => (await sent()).length === 2, "both sends", 20_000);
+    const [choice, form] = await sent();
+
+    assert.deepEqual(choice, { text: "go home", rows: 0, data: null, buttons: ["Show data"] });
+    assert.equal(form!.rows, 6);
+    assert.ok(form!.text.length < 300);
+    assert.deepEqual(form!.buttons, ["Show more", "Show data"]);
+    await press(0, 0);
+    await press(1, 0);
+    await until(async () => (await sent())[1]!.rows === 8, "every answer");
+    const [opened, whole] = await sent();
+
+    assert.match(opened!.data!, /"choice": "go home",\n\s+"at": "20/);
+    assert.equal(whole!.text.length, 400);
+    assert.equal(
+        await inPage<string>(`
+            const { writtenText } = await import("/ui.js");
+
+            return JSON.stringify(writtenText({ text: '{"choice":"go home"}', page: {} }));
+        `),
+        "go home",
+        "Find has the words too",
+    );
+});
 
 // ─── A page in a reply ────────────────────────────────────────────────────────────
 

@@ -171,3 +171,4 @@ Not ported: Design mode (it needs the 0.23 artifact bridge, public links, plan m
 - A page with controls that never uses `pi.send` or `pi.state` says so in the call's result. Roam says nothing, and such a page looks right to who wrote it.
 - The first version opens by itself, where Roam's agent calls `open`: one call less to forget. Later versions do not, so a panel someone closed stays closed.
 - `test/artifact-send-eval.ts` asks a real model for such pages. On 2026-12-23, on Haiku: "create an artifact with a button that say go for it" sent in 0 of 3 before and 5 of 5 after, none in the reply; a choice sent, and a calculator did not.
+- What a page sent shows in words (`web/sent-value.js`), where Roam shows its JSON: the choice, or a line per answer, with the JSON behind **Show data**. Only the display: Pi, a bot reading the session, and an export get it exactly.

@@ -13,6 +13,7 @@ import { LinkedSessions } from "./linked-sessions.js";
 import { markdownRevision } from "./markdown-ext.js";
 import { fromServer } from "./seen.js";
 import { Highlighted } from "./rich.js";
+import { readSent } from "./sent-value.js";
 import {
     actions,
     attempt,
@@ -338,7 +339,6 @@ function clock(at) {
 function ArtifactSend({ entry }) {
     const { comments, text } = entry;
     const page = entry.page ?? { ...comments, version: comments.list.at(-1).version };
-    const value = comments ? null : JSON.parse(text);
 
     return html`<div class="user-row" data-part="prompt-row" id=${`entry-${entry.id}`}>
         <div
@@ -369,10 +369,62 @@ function ArtifactSend({ entry }) {
                                   <p>${comment.text}</p>
                               </div>`,
                           )
-                        : html`<pre>${typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>`
+                        : html`<${SentValue} json=${text} at=${entry.at} />`
                 }
             </div>
         </div>
+    </div>`;
+}
+
+/** How many of a sent value's fields, and how much of one text, show before "Show more". */
+const SENT_ROWS = 6;
+const SENT_TEXT = 280;
+
+/** What a page sent, in words (`sent-value.js`), and as Pi got it once asked for. */
+function SentValue({ json, at }) {
+    const [whole, setWhole] = useState(false);
+    const [data, setData] = useState(false);
+    const value = JSON.parse(json);
+    const { main, rows } = readSent(value, {
+        at,
+        date: (time) =>
+            new Date(time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+    });
+    const cut = (text) =>
+        whole || text.length <= SENT_TEXT ? text : `${text.slice(0, SENT_TEXT).trimEnd()}…`;
+    const long =
+        rows.length > SENT_ROWS ||
+        [main ?? "", ...rows.map(({ text }) => text)].some((text) => text.length > SENT_TEXT);
+
+    return html`<div class="sent-value" data-part="sent-value">
+        ${main !== undefined && html`<p class="sent-main">${cut(main)}</p>`}
+        ${
+            rows.length > 0 &&
+            html`<dl>
+                ${(whole ? rows : rows.slice(0, SENT_ROWS)).map(
+                    ({ label, text }) => html`<dt>${label}</dt>
+                        <dd>${cut(text)}</dd>`,
+                )}
+            </dl>`
+        }
+        ${
+            (long || typeof value === "object") &&
+            html`<div class="sent-more">
+                ${
+                    long &&
+                    html`<button class="link" aria-expanded=${whole} onClick=${() => setWhole(!whole)}>
+                        ${whole ? "Show less" : "Show more"}
+                    </button>`
+                }
+                ${
+                    typeof value === "object" &&
+                    html`<button class="link" aria-expanded=${data} onClick=${() => setData(!data)}>
+                        ${data ? "Hide data" : "Show data"}
+                    </button>`
+                }
+            </div>`
+        }
+        ${data && html`<pre>${JSON.stringify(value, null, 2)}</pre>`}
     </div>`;
 }
 

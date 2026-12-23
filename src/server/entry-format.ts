@@ -2,6 +2,7 @@
  * What Pi Pocket writes into stored conversations: the kinds of its own entries, and the markers it puts into message
  * text. Stored entries and the web app depend on these exact values: never change them.
  */
+import { sentLine } from "../../web/sent-value.js";
 
 /** How a file sent along with a message starts (`<file name="path">`): such parts show as the file's name only. */
 export const FILE_BLOCK = '<file name="';
@@ -74,9 +75,13 @@ export function artifactSendText(sent: ArtifactSendData): string {
     return `<artifact-send artifact="${sent.artifact}" title="${attribute(sent.title)}" version="${sent.version}">\n${sent.json.replaceAll("<", "\\u003c")}\n</artifact-send>`;
 }
 
-/** What a page sent as one line for people: a queued message, a peek, a search. */
+/** What a page sent as one line, exactly: for a bot that reads it later, and an export. */
 export const artifactSendLine = (sent: Pick<ArtifactSendData, "title" | "json">) =>
     `${sent.title}: ${sent.json}`;
+
+/** What a page sent as one line for people, in words: a queued message, a peek, a quote. */
+export const artifactSendWords = (sent: Pick<ArtifactSendData, "title" | "json">, at?: number) =>
+    `${sent.title}: ${sentLine(sent.json, at)}`;
 
 /**
  * The entry kind of someone's comments on a Markdown artifact, sent together. Their words are theirs, as in `pi.user`;

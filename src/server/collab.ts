@@ -20,7 +20,7 @@ import {
     TurnsDoc,
 } from "./docs.ts";
 import { describe, HttpError } from "./errors.ts";
-import { entryText, snippet } from "./projection.ts";
+import { entryText, shownText, snippet } from "./projection.ts";
 import { clientKey } from "./requests.ts";
 import type { TypingPlace } from "./room.ts";
 
@@ -111,7 +111,7 @@ export class Collab {
                 throw new HttpError(400, "The quoted message is not in this conversation");
             }
 
-            quote = { entryId, text: snippet(entryText(entry)) };
+            quote = { entryId, text: snippet(entryText(entry, shownText)) };
         }
 
         const mentions = this.#mentions(text, user.id);
@@ -355,7 +355,7 @@ export class Collab {
             pin = {
                 id: `e${entryId}`,
                 entryId,
-                text: snippet(entryText(entry)),
+                text: snippet(entryText(entry, shownText)),
                 author,
                 by: user.id,
                 at: Date.now(),

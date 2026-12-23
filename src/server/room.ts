@@ -50,7 +50,7 @@ import {
 import {
     ARTIFACT_SEND_ENTRY,
     type ArtifactSendData,
-    artifactSendLine,
+    artifactSendWords,
     COMMENTS_ENTRY,
     type CommentsData,
     commentsLine,
@@ -229,7 +229,7 @@ function queuedText(content: unknown, entry?: unknown): string {
     const sent = entry as { kind?: unknown; data?: unknown } | undefined;
 
     if (sent?.kind === ARTIFACT_SEND_ENTRY) {
-        return artifactSendLine(sent.data as ArtifactSendData);
+        return artifactSendWords(sent.data as ArtifactSendData);
     }
 
     if (sent?.kind === COMMENTS_ENTRY) {

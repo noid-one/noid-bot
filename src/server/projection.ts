@@ -9,6 +9,7 @@ import {
     type ArtifactComment,
     type ArtifactSendData,
     artifactSendLine,
+    artifactSendWords,
     COMMENTS_ENTRY,
     type CommentsData,
     commentsLine,
@@ -941,10 +942,17 @@ export function saidText(entry: Extract<ClientEntry, { kind: "user" }>): string 
         : commentsLine({ title: entry.comments.title, comments: entry.comments.list });
 }
 
-/** The visible text of a projected entry, as plain text: what a person or Pi wrote. */
-export function entryText(entry: ClientEntry): string {
+/** A message for a person's eyes: as `saidText`, with what a page sent in words, not JSON. */
+export function shownText(entry: Extract<ClientEntry, { kind: "user" }>): string {
+    return entry.page === undefined
+        ? saidText(entry)
+        : artifactSendWords({ title: entry.page.title, json: entry.text }, entry.at);
+}
+
+/** The visible text of a projected entry, as plain text: what a person or Pi wrote. `said` words a person's message. */
+export function entryText(entry: ClientEntry, said = saidText): string {
     if (entry.kind === "user") {
-        const [written, files] = splitAttachments(saidText(entry));
+        const [written, files] = splitAttachments(said(entry));
 
         // A message of files alone says so: a quote or a pin of it is not empty.
         return written.trim() === "" && files !== undefined ? "(attachments)" : written;
@@ -1042,7 +1050,7 @@ export function peekLines(
     for (const entry of entries) {
         switch (entry.kind) {
             case "user": {
-                const text = snippet(entryText(entry), PEEK_TEXT);
+                const text = snippet(entryText(entry, shownText), PEEK_TEXT);
 
                 if (text !== "" || entry.images > 0 || (entry.files?.length ?? 0) > 0) {
                     lines.push({

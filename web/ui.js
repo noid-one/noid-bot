@@ -10,6 +10,7 @@ import { highlight, langOf } from "./highlight.js";
 import { blockMath, inlineMath, inlineMathStart } from "./math.js";
 import { fenceFor, markdownRevision, mathOn, mountMath } from "./markdown-ext.js";
 import { actions, filesShown, notify, openSheet, store } from "./store.js";
+import { sentLine } from "./sent-value.js";
 
 export const html = htm.bind(h);
 
@@ -1091,9 +1092,9 @@ export function splitAttachments(text) {
     );
 }
 
-/** What a person wrote in a message to Pi, without the list of attached files. */
+/** What a person wrote in a message to Pi, without the list of attached files; what an artifact's page sent, in words. */
 export function writtenText(entry) {
-    return splitAttachments(entry.text)[0];
+    return entry.page ? sentLine(entry.text, entry.at) : splitAttachments(entry.text)[0];
 }
 
 /** What Pi wrote in a reply: its text blocks, without thinking or tool calls. */
