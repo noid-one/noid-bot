@@ -2532,6 +2532,47 @@ pre.diff .del {
     }
 }
 
+/* An artifact Pi made, as a card in its reply: what it is, and Open. */
+.artifact-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 420px);
+    min-height: 52px;
+    margin: 4px 0;
+    padding: 8px 14px;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-card);
+    background: var(--card);
+    text-align: left;
+    transition: border-color var(--t-hover) var(--ease-out);
+}
+
+.artifact-item > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+.artifact-item > .artifact-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+}
+
+.artifact-item-open {
+    flex: none;
+    font-size: 13px;
+    color: var(--accent);
+}
+
+@media (hover: hover) {
+    .artifact-item:hover {
+        border-color: var(--accent-line);
+    }
+}
+
 /* A subagent's report: a card. */
 .report {
     padding: 12px 14px;

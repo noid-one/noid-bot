@@ -42,7 +42,7 @@ const DEFERRED: Record<
 > = {
     browser: { use: "open and test web pages in a real browser", note: browserGuide },
     artifact_state: {
-        use: "pages that talk to this chat; their state and errors",
+        use: "pages that keep state with you; their errors",
         note: () => PAGE_GUIDE,
     },
     schedule: { use: "send yourself a message later" },

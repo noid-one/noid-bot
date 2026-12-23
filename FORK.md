@@ -165,3 +165,9 @@ Not ported: Design mode (it needs the 0.23 artifact bridge, public links, plan m
 - The page only says what is selected; the comment is typed in the app. So it is its person's words (`pocket.artifact-comments`), and the quote never is: a Markdown page can hold scripts. A run they start counts as having read something from outside, and held ones are not edited as text.
 - A page in a reply runs at once, without pi-pocket's Run, as one Pi opens beside the chat does; only an artifact's last card runs.
 - Links in an artifact open a tab. They left a broken page before, as the app keeps other sites out of its frames.
+
+**2026-12-23, artifacts used as Roam uses widgets, on branch `feat/artifact-beside`.** A button Pi made only changed its own page: `pi.send` was told only once `artifact_state` was loaded, and Pi picked a page in the reply by itself. Now the artifact guide names `pi.send`, as the description of Roam's `make` does; a new artifact opens beside the chat, with a card in the reply; `inline` is for when someone asks for it. Different from Roam on purpose:
+
+- A page with controls that never uses `pi.send` or `pi.state` says so in the call's result. Roam says nothing, and such a page looks right to who wrote it.
+- The first version opens by itself, where Roam's agent calls `open`: one call less to forget. Later versions do not, so a panel someone closed stays closed.
+- `test/artifact-send-eval.ts` asks a real model for such pages. On 2026-12-23, on Haiku: "create an artifact with a button that say go for it" sent in 0 of 3 before and 5 of 5 after, none in the reply; a choice sent, and a calculator did not.

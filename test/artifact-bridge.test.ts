@@ -436,7 +436,49 @@ test("only an HTML page of a direct call runs in the reply, and Pi hears which i
     assert.equal(await inline(), undefined);
     await publish(id, "# three", { inline: true, type: "markdown" });
     assert.equal(await inline(), undefined);
-    assert.match((await modelTexts(app, id)).at(-1)!, /opens it from the artifact card/);
+    assert.match((await modelTexts(app, id)).at(-1)!, /sees it beside the chat/);
+});
+
+test("Pi hears that a page's controls reach nobody, and only then", async () => {
+    const id = await newSession(app);
+
+    const heard = async (content: string, more: Record<string, unknown> = {}) => {
+        await publish(id, content, more);
+
+        return /reach nobody/.test((await modelTexts(app, id)).at(-1)!);
+    };
+
+    const button = `<button id="b">Go</button><script>b.addEventListener("click", () => (b.textContent = "Gone"))</script>`;
+
+    assert.equal(await heard(button), true);
+    assert.equal(
+        await heard(button.replace("(b.textContent", "(pi.send(1), b.textContent")),
+        false,
+    );
+    assert.equal(await heard("<h1>A report</h1>"), false);
+    assert.equal(await heard("<input id=n><script>pi.state.watch(draw)</script>"), false);
+    assert.equal(await heard("Press <button>", { type: "markdown" }), false);
+});
+
+test("a new artifact opens beside the chat, its next versions only when asked, one in a reply never", async () => {
+    const id = await newSession(app);
+    const tab = fakeTab(id, owner(app));
+
+    const opened = async (more: Record<string, unknown> = {}) => {
+        const before = tab.events.length;
+
+        await publish(id, "<p>x</p>", more);
+
+        return tab.events.slice(before).some((each) => each.event === "artifact-open");
+    };
+
+    await app.attach(tab.client);
+    assert.equal(await opened(), true);
+    assert.equal(await opened(), false);
+    assert.equal(await opened({ open: true }), true);
+    assert.equal(await opened({ id: "quiet", open: false }), false);
+    assert.equal(await opened({ id: "chart", inline: true }), false);
+    app.detach(tab.client);
 });
 
 test("the bridge goes after a doctype and leaves the page's text as it is", () => {
@@ -460,11 +502,11 @@ async function openPage(id: ConversationId, viewport = VIEWPORTS.desktop): Promi
     await page.setViewport(viewport);
     await page.navigate(`${base}/s/${id}`);
     await until(
-        () => inPage<boolean>(`return JSON.stringify(!!document.querySelector(".artifact-link"))`),
+        () => inPage<boolean>(`return JSON.stringify(!!document.querySelector(".artifact-item"))`),
         "the card",
         20_000,
     );
-    await page.evaluate(`document.querySelector(".artifact-link").click()`);
+    await page.evaluate(`document.querySelector(".artifact-item").click()`);
     await until(
         () => inPage<boolean>(`return JSON.stringify(!!document.querySelector("iframe"))`),
         "the page",
@@ -702,12 +744,17 @@ test(
             "version 1 after the reload",
             20_000,
         );
+        // The bar knows its version before the artifact, and so its frame, has come.
+        await until(
+            () => inPage<boolean>(`return JSON.stringify(!!document.querySelector("iframe"))`),
+            "the page after the reload",
+        );
         await until(async () => {
             await clickPage();
 
             return Number((await stateOf(id)).clicks) >= 1;
         }, "a click to be kept");
-        await page.evaluate(`[...document.querySelectorAll(".artifact-link")].at(-1).click()`);
+        await page.evaluate(`[...document.querySelectorAll(".artifact-item")].at(-1).click()`);
         await until(async () => /version 2/.test(await bar()), "the newest, from its card");
     },
 );
@@ -771,7 +818,7 @@ test(
         await until(
             () =>
                 inPage<boolean>(
-                    `return JSON.stringify(!!document.querySelector(".artifact-link"))`,
+                    `return JSON.stringify(!!document.querySelector(".artifact-item"))`,
                 ),
             "the card",
             20_000,
@@ -810,6 +857,40 @@ test(
     },
 );
 
+test(
+    "an artifact's card stays in the chat once its calls are folded, and opens it",
+    real,
+    async () => {
+        const id = await newSession(app);
+
+        await publish(id, "<!doctype html><p>one</p>");
+        await page.setViewport(VIEWPORTS.desktop);
+        await page.navigate(`${base}/s/${id}`);
+        const look = () =>
+            inPage<{ cards: string[]; folded: boolean; panel: boolean }>(`
+            return JSON.stringify({
+                cards: [...document.querySelectorAll(".artifact-item")]
+                    .filter((card) => card.checkVisibility())
+                    .map((card) => card.querySelector(".muted").textContent),
+                folded: document.querySelector(".activity-head")?.getAttribute("aria-expanded") === "false",
+                panel: !!document.querySelector(".artifact-panel iframe"),
+            });
+        `);
+
+        await until(async () => (await look()).cards.length > 0, "the card", 20_000);
+        assert.deepEqual((await look()).cards, ["Page · version 1"], "once, in the open turn");
+        await say(app, id, "thanks");
+        await until(async () => (await look()).folded, "the turn to fold");
+        assert.deepEqual((await look()).cards, ["Page · version 1"]);
+        await page.evaluate(
+            `document.querySelector('.artifact-panel [aria-label="Close"]')?.click()`,
+        );
+        assert.equal((await look()).panel, false);
+        await page.evaluate(`document.querySelector(".artifact-item").click()`);
+        await until(async () => (await look()).panel, "the page to open");
+    },
+);
+
 // ─── A page in a reply ────────────────────────────────────────────────────────────
 
 const show = async (id: ConversationId, viewport = VIEWPORTS.desktop) => {
@@ -821,7 +902,7 @@ const cards = () =>
     inPage<{ frames: number; links: number; height: number; panel: boolean }>(`
         return JSON.stringify({
             frames: document.querySelectorAll(".inline-page iframe").length,
-            links: document.querySelectorAll(".activity > .artifact-link").length,
+            links: document.querySelectorAll(".activity > .artifact-item").length,
             height: document.querySelector(".inline-page iframe")?.offsetHeight ?? 0,
             panel: !!document.querySelector(".artifact-panel, .viewer"),
         });
@@ -1081,7 +1162,7 @@ test("comments go once: a panel opened again while they are sent offers none", r
         `document.querySelector('.artifact-panel [aria-label^="Close"], [data-part="artifact-panel"] [aria-label^="Close"]').click()`,
     );
     await until(async () => (await tray()) === "", "the panel to close");
-    await page.evaluate(`document.querySelector(".artifact-link").click()`);
+    await page.evaluate(`document.querySelector(".artifact-item").click()`);
     await until(async () => (await tray()).includes("Sending"), "them on their way");
     assert.equal(
         await inPage<boolean>(

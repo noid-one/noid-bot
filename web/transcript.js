@@ -1135,7 +1135,8 @@ function ToolStep({
     // A bot's change to its own settings: what changed, and the owner's Undo.
     const botChange =
         call.name === "bot_settings" && typeof details?.change === "string" ? details : null;
-    const extras = result?.images > 0 || artifact || watch || lesson || answers || botChange;
+    const extras =
+        result?.images > 0 || artifactType === "svg" || watch || lesson || answers || botChange;
 
     return html`<div
         class=${`step ${open ? "open" : ""} ${settled ? "settled" : ""}`}
@@ -1228,16 +1229,6 @@ function ToolStep({
                             loading="lazy"
                             decoding="async"
                         />
-                    </button>`
-                }
-                ${
-                    artifact &&
-                    !artifact.inline &&
-                    html`<button
-                        class="artifact-link"
-                        onClick=${() => openArtifact(artifact.id, artifact.version)}
-                    >
-                        Open ${artifact.title} · version ${artifact.version} →
                     </button>`
                 }
                 ${
@@ -1527,6 +1518,15 @@ function ActivityGroup({
                     <//>`;
     };
 
+    /** The last of these calls to publish each artifact. */
+    const newestMade = new Map(
+        item.steps.flatMap(({ block }) => {
+            const made = block.name === "artifact" ? results.get(block.id)?.details : undefined;
+
+            return made?.id === undefined ? [] : [[made.id, block.id]];
+        }),
+    );
+
     return html`<div
         class=${`activity ${open ? "open" : ""} ${fresh ? "enter" : ""}`}
         data-part="activity"
@@ -1586,16 +1586,46 @@ function ActivityGroup({
             </div>`
         }
         ${item.steps.map(({ block }) => {
-            const made = results.get(block.id)?.details;
+            const made = block.name === "artifact" ? results.get(block.id)?.details : undefined;
 
+            if (made?.id === undefined) {
+                return null;
+            }
+
+            if (made.inline) {
+                return html`<${InlinePage} key=${`page:${block.id}`} conversationId=${conversationId} made=${made} />`;
+            }
+
+            // Folded or not, as Roam's card; once for an artifact the calls made several versions of.
             return (
-                block.name === "artifact" &&
-                made?.inline &&
-                html`<${InlinePage} key=${`page:${block.id}`} conversationId=${conversationId} made=${made} />`
+                newestMade.get(made.id) === block.id &&
+                html`<${ArtifactItem}
+                    key=${`card:${block.id}`}
+                    made=${made}
+                    type=${store.state.view.artifacts.find((each) => each.id === made.id)?.type}
+                />`
             );
         })}
     </div>`;
 }
+
+/** The card of an artifact Pi made, which opens it: beside the chat, or over it where there is no room. */
+function ArtifactItem({ made, type }) {
+    return html`<button
+        class="artifact-item"
+        data-part="artifact-item"
+        onClick=${() => openArtifact(made.id, made.version)}
+    >
+        <${Icon} name="artifact" />
+        <span class="artifact-info">
+            <span class="artifact-name">${made.title}</span>
+            <span class="muted small">${ARTIFACT_TYPES[type] ?? "Artifact"} · version ${made.version}</span>
+        </span>
+        <span class="artifact-item-open">Open</span>
+    </button>`;
+}
+
+const ARTIFACT_TYPES = { html: "Page", markdown: "Document", svg: "Image" };
 
 /**
  * A page Pi shows in its reply (`artifact` with `inline`), at work there, whether the calls above it are folded or not.
@@ -1607,9 +1637,7 @@ function InlinePage({ conversationId, made }) {
     const last = artifact?.versions.findLast((each) => each.inline)?.version;
 
     if (artifact?.type !== "html" || last !== made.version) {
-        return html`<button class="artifact-link" onClick=${() => openArtifact(made.id, made.version)}>
-            Open ${made.title} · version ${made.version} →
-        </button>`;
+        return html`<${ArtifactItem} made=${made} type=${artifact?.type} />`;
     }
 
     const address = `${addressOf(conversationId, artifact.id, newest.version)}?inline`;

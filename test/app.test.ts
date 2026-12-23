@@ -148,7 +148,7 @@ test("the artifact tool publishes versions, edits the latest, and serves the bod
 /** Real document commits, with a fixed tool-call identity so the test can replay the same call. */
 async function artifactCall() {
     const id = await newSession();
-    const tool = createArtifacts({} as PocketHost).tools![0]!;
+    const tool = createArtifacts({ showArtifact: () => {} } as unknown as PocketHost).tools![0]!;
     const api = {
         conversationId: id,
         taskId: 987_654,
